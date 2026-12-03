@@ -153,7 +153,9 @@ export async function applySafeWindowAndRecalculate(projectKey, issueKey, avoidM
     Math.round((Date.parse(target.endTime) - Date.parse(target.startTime)) / 60000)
   );
 
-  const slot = findEarliestSafeWindow({
+  // Prefer a 100% CLEAR slot (zero blocks and zero mitigation advisories),
+  // falling back to a block-free slot if no fully clear window fits in 72h.
+  let slot = findEarliestSafeWindow({
     zoneId: target.zoneId,
     hazardClass: target.hazardClass,
     durationMinutes,
@@ -161,8 +163,21 @@ export async function applySafeWindowAndRecalculate(projectKey, issueKey, avoidM
     allPermits: stateBefore.permits,
     siteConfig: stateBefore.config,
     excludeIssueKey: issueKey,
-    avoidMitigate,
+    avoidMitigate: true,
   });
+
+  if (!slot.earliestSlot && !avoidMitigate) {
+    slot = findEarliestSafeWindow({
+      zoneId: target.zoneId,
+      hazardClass: target.hazardClass,
+      durationMinutes,
+      earliestStart: target.startTime,
+      allPermits: stateBefore.permits,
+      siteConfig: stateBefore.config,
+      excludeIssueKey: issueKey,
+      avoidMitigate: false,
+    });
+  }
 
   if (!slot.earliestSlot) {
     throw new Error(`No conflict-free window found within the next 72 hours for ${issueKey}.`);
@@ -180,7 +195,7 @@ export async function applySafeWindowAndRecalculate(projectKey, issueKey, avoidM
 
   await postEvidenceComment(
     issueKey,
-    'SIMOPS Guard — Permit Rescheduled to Safe Window',
+    'SIMOPS Guard: Permit Rescheduled to Safe Window',
     [
       `Actor: ${actor}`,
       `Previous window: ${prevWindow}`,
@@ -294,4 +309,58 @@ export async function seedDemoScenarioAndRecalculate(projectKey) {
 
   state.auditLog = await getAuditLog(projectKey);
   return { state, createdKeys: createdPermits.map((p) => p.issueKey) };
+}
+
+/**
+ * Resets existing seeded demo permits back to their initial colliding windows
+ * without creating duplicate Jira tickets, and clears demo overrides.
+ */
+export async function resetDemoScenarioAndRecalculate(projectKey) {
+  const actor = await getCurrentUserDisplayName();
+  const permitsMap = await getPermitsMap(projectKey);
+  const seededEntries = Object.values(permitsMap)
+    .filter((p) => p && p.seeded)
+    .sort((a, b) => {
+      const nA = parseInt(a.issueKey.split('-')[1] || '0', 10);
+      const nB = parseInt(b.issueKey.split('-')[1] || '0', 10);
+      return nA - nB;
+    });
+
+  if (seededEntries.length === 0) {
+    return seedDemoScenarioAndRecalculate(projectKey);
+  }
+
+  const templates = buildDemoPermitTemplates(new Date());
+  const recentSeeded = seededEntries.slice(-templates.length);
+  const nextPermitsMap = {};
+
+  for (let i = 0; i < recentSeeded.length; i += 1) {
+    const existing = recentSeeded[i];
+    const tpl = templates[i % templates.length];
+    nextPermitsMap[existing.issueKey] = {
+      ...existing,
+      zoneId: tpl.zoneId,
+      hazardClass: tpl.hazardClass,
+      startTime: tpl.startTime,
+      endTime: tpl.endTime,
+      contractor: tpl.contractor,
+      cancelled: false,
+      updatedAt: new Date().toISOString(),
+    };
+    await removeOverrideRecord(projectKey, existing.issueKey);
+  }
+
+  await savePermitsMap(projectKey, nextPermitsMap);
+  const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+
+  await appendAuditLog(projectKey, {
+    action: 'DEMO_SCENARIO_RESET',
+    issueKey: null,
+    actor,
+    status: 'PROHIBITED',
+    detail: `Reset ${recentSeeded.length} existing permits (${recentSeeded.map((p) => p.issueKey).join(', ')}) to initial colliding demo windows without duplicating Jira issues.`,
+  });
+
+  state.auditLog = await getAuditLog(projectKey);
+  return { state, resetKeys: recentSeeded.map((p) => p.issueKey) };
 }

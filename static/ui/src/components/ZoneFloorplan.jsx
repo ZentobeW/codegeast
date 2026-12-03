@@ -104,7 +104,7 @@ export default function ZoneFloorplan({
           SECTOR NORTH / 6-BAY PHYSICAL CONTAINMENT ENVELOPE
         </text>
 
-        {/* Physical adjacency connectors and active interlock beams */}
+        {/* Physical adjacency connectors (drawn underneath bay plates) */}
         {adjacencies.map((edge) => {
           const from = zoneMap[edge.from];
           const to = zoneMap[edge.to];
@@ -122,47 +122,19 @@ export default function ZoneFloorplan({
               ? 'var(--sg-warn-border)'
               : 'var(--sg-border-subtle)';
           const strokeWidth = isProhibit ? 5 : isMitigate ? 3.5 : 2;
-          const midX = (c1.x + c2.x) / 2;
-          const midY = (c1.y + c2.y) / 2;
 
           return (
-            <g key={key}>
-              <line
-                className="sg-interlock-line"
-                x1={c1.x}
-                y1={c1.y + 8}
-                x2={c2.x}
-                y2={c2.y + 8}
-                stroke={strokeColor}
-                strokeWidth={strokeWidth}
-                strokeDasharray={isProhibit ? 'none' : isMitigate ? '6 4' : '3 4'}
-              />
-              {conflict && (
-                <g transform={`translate(${midX}, ${midY + 8})`}>
-                  <rect
-                    x="-54"
-                    y="-12"
-                    width="108"
-                    height="24"
-                    rx="2"
-                    fill={isProhibit ? 'var(--sg-danger-solid)' : 'var(--sg-warn-border)'}
-                  />
-                  <text
-                    x="0"
-                    y="4"
-                    textAnchor="middle"
-                    fontSize="9.5"
-                    fontWeight="800"
-                    fontFamily="var(--sg-font-mono)"
-                    fill={isProhibit ? 'var(--sg-danger-solid-fg)' : '#ffffff'}
-                  >
-                    {isProhibit
-                      ? `BLOCK ${conflict.issueKeys.join(' x ')}`
-                      : `MITIGATE ${conflict.issueKeys.join(' x ')}`}
-                  </text>
-                </g>
-              )}
-            </g>
+            <line
+              key={key}
+              className="sg-interlock-line"
+              x1={c1.x}
+              y1={c1.y + 8}
+              x2={c2.x}
+              y2={c2.y + 8}
+              stroke={strokeColor}
+              strokeWidth={strokeWidth}
+              strokeDasharray={isProhibit ? 'none' : isMitigate ? '6 4' : '3 4'}
+            />
           );
         })}
 
@@ -284,6 +256,53 @@ export default function ZoneFloorplan({
               >
                 {zs.permitCount} {zs.permitCount === 1 ? 'PERMIT' : 'PERMITS'}
                 {zs.prohibitedCount > 0 ? ` / ${zs.prohibitedCount} BLOCK` : ''}
+              </text>
+            </g>
+          );
+        })}
+
+        {/* Active interlock badges rendered above bays so labels never clip */}
+        {adjacencies.map((edge) => {
+          const from = zoneMap[edge.from];
+          const to = zoneMap[edge.to];
+          if (!from || !to) return null;
+          const key = [edge.from, edge.to].sort().join('::');
+          const conflict = edgeConflictByKey[key];
+          if (!conflict) return null;
+          const c1 = centerOf(from);
+          const c2 = centerOf(to);
+          const midX = (c1.x + c2.x) / 2;
+          const midY = (c1.y + c2.y) / 2;
+          const isProhibit = conflict.rule === 'PROHIBIT';
+
+          return (
+            <g
+              key={`badge-${key}`}
+              transform={`translate(${midX}, ${midY + 8})`}
+              style={{ pointerEvents: 'none' }}
+            >
+              <rect
+                x="-60"
+                y="-12"
+                width="120"
+                height="24"
+                rx="2"
+                fill={isProhibit ? 'var(--sg-danger-solid)' : 'var(--sg-warn-border)'}
+                stroke="var(--sg-plate)"
+                strokeWidth="1.5"
+              />
+              <text
+                x="0"
+                y="4"
+                textAnchor="middle"
+                fontSize="9.5"
+                fontWeight="800"
+                fontFamily="var(--sg-font-mono)"
+                fill={isProhibit ? 'var(--sg-danger-solid-fg)' : '#ffffff'}
+              >
+                {isProhibit
+                  ? `BLOCK ${conflict.issueKeys.join(' x ')}`
+                  : `MITIGATE ${conflict.issueKeys.join(' x ')}`}
               </text>
             </g>
           );

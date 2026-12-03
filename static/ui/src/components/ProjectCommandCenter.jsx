@@ -172,13 +172,18 @@ export default function ProjectCommandCenter({
               className="sg-btn sg-btn-primary sg-btn-sm"
               disabled={busy}
               onClick={() =>
-                runAction(
-                  'Seeded 6 industrial Permit-to-Work tickets with active cross-bay blocks.',
-                  () => callBackend('seedDemoScenario', { projectKey })
-                )
+                data.permits.length > 0
+                  ? runAction(
+                      'Reset existing demo permits back to initial colliding windows (zero duplicate issues).',
+                      () => callBackend('resetDemoScenario', { projectKey })
+                    )
+                  : runAction(
+                      'Seeded 6 industrial Permit-to-Work tickets with active cross-bay blocks.',
+                      () => callBackend('seedDemoScenario', { projectKey })
+                    )
               }
             >
-              Seed 6 Industrial Permits
+              {data.permits.length > 0 ? 'Reset Demo Windows' : 'Seed 6 Industrial Permits'}
             </button>
           </div>
         </div>

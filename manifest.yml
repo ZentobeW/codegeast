@@ -22,8 +22,9 @@ modules:
         SIMOPS zone/hazard collision exists.
       expression: >-
         issue.properties['simops_guard'] == null ||
+        issue.properties['simops_guard'].isBlocked != true ||
         issue.properties['simops_guard'].status == 'CLEAR' ||
-        issue.properties['simops_guard'].status == 'MITIGATED' ||
+        issue.properties['simops_guard'].status == 'MITIGATION_REQUIRED' ||
         issue.properties['simops_guard'].status == 'OVERRIDDEN'
       errorMessage:
         expression: >-

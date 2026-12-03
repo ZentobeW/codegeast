@@ -10,6 +10,7 @@ import {
   recordOverrideAndRecalculate,
   revokeOverrideAndRecalculate,
   seedDemoScenarioAndRecalculate,
+  resetDemoScenarioAndRecalculate,
 } from '../services/evaluationService.js';
 
 const Resolver = ResolverPkg?.default || ResolverPkg;
@@ -54,7 +55,20 @@ resolver.define('getIssuePermitState', async ({ payload, context }) => {
       allPermits: siteState.permits,
       siteConfig: siteState.config,
       excludeIssueKey: issueKey,
+      avoidMitigate: true,
     });
+    if (!safeSlotPreview.earliestSlot) {
+      safeSlotPreview = findEarliestSafeWindow({
+        zoneId: permit.zoneId,
+        hazardClass: permit.hazardClass,
+        durationMinutes,
+        earliestStart: permit.startTime,
+        allPermits: siteState.permits,
+        siteConfig: siteState.config,
+        excludeIssueKey: issueKey,
+        avoidMitigate: false,
+      });
+    }
   }
 
   return {
@@ -105,6 +119,11 @@ resolver.define('revokeSafetyOverride', async ({ payload, context }) => {
 resolver.define('seedDemoScenario', async ({ payload, context }) => {
   const projectKey = resolveProjectKey(payload, context);
   return seedDemoScenarioAndRecalculate(projectKey);
+});
+
+resolver.define('resetDemoScenario', async ({ payload, context }) => {
+  const projectKey = resolveProjectKey(payload, context);
+  return resetDemoScenarioAndRecalculate(projectKey);
 });
 
 resolver.define('recalculateAll', async ({ payload, context }) => {

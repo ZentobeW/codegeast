@@ -139,7 +139,20 @@ export async function callBackend(fnName, payload = {}) {
           allPermits: dash.permits,
           siteConfig: dash.config,
           excludeIssueKey: issueKey,
+          avoidMitigate: true,
         });
+        if (!safeSlotPreview.earliestSlot) {
+          safeSlotPreview = findEarliestSafeWindow({
+            zoneId: permit.zoneId,
+            hazardClass: permit.hazardClass,
+            durationMinutes,
+            earliestStart: permit.startTime,
+            allPermits: dash.permits,
+            siteConfig: dash.config,
+            excludeIssueKey: issueKey,
+            avoidMitigate: false,
+          });
+        }
       }
       return {
         projectKey: dash.projectKey,
@@ -224,7 +237,7 @@ export async function callBackend(fnName, payload = {}) {
         15,
         Math.round((Date.parse(target.endTime) - Date.parse(target.startTime)) / 60000)
       );
-      const slot = findEarliestSafeWindow({
+      let slot = findEarliestSafeWindow({
         zoneId: target.zoneId,
         hazardClass: target.hazardClass,
         durationMinutes,
@@ -232,8 +245,20 @@ export async function callBackend(fnName, payload = {}) {
         allPermits: dash.permits,
         siteConfig: dash.config,
         excludeIssueKey: payload.issueKey,
-        avoidMitigate: Boolean(payload.avoidMitigate),
+        avoidMitigate: true,
       });
+      if (!slot.earliestSlot && !payload.avoidMitigate) {
+        slot = findEarliestSafeWindow({
+          zoneId: target.zoneId,
+          hazardClass: target.hazardClass,
+          durationMinutes,
+          earliestStart: target.startTime,
+          allPermits: dash.permits,
+          siteConfig: dash.config,
+          excludeIssueKey: payload.issueKey,
+          avoidMitigate: false,
+        });
+      }
       if (!slot.earliestSlot) throw new Error('No conflict-free slot available in 72h horizon');
       localState.permits[payload.issueKey] = {
         ...localState.permits[payload.issueKey],
@@ -291,7 +316,8 @@ export async function callBackend(fnName, payload = {}) {
       return computeLocalDashboard();
     }
 
-    case 'seedDemoScenario': {
+    case 'seedDemoScenario':
+    case 'resetDemoScenario': {
       localState.permits = {};
       localState.overrides = {};
       initLocalDemoIfEmpty();
