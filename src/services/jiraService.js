@@ -1,5 +1,6 @@
-import api, { route } from '@forge/api';
+import apiPkg, { route } from '@forge/api';
 
+const api = apiPkg?.default || apiPkg;
 const SIMOPS_PROPERTY_KEY = 'simops_guard';
 
 function getJiraClient(useApp = false) {

@@ -1,4 +1,4 @@
-import Resolver from '@forge/resolver';
+import ResolverPkg from '@forge/resolver';
 import { findEarliestSafeWindow } from '../engine/simopsEngine.js';
 import { getIssueSummaryAndStatus } from '../services/jiraService.js';
 import {
@@ -12,6 +12,7 @@ import {
   seedDemoScenarioAndRecalculate,
 } from '../services/evaluationService.js';
 
+const Resolver = ResolverPkg?.default || ResolverPkg;
 const resolver = new Resolver();
 
 function resolveProjectKey(payload, context) {
