@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+static/ui/node_modules/
+
+# Build outputs
+static/ui/build/
+static/ui/dist/
+
+# Logs & OS artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Environment & local secrets
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/

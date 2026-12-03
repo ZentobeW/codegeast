@@ -1,0 +1,207 @@
+modules:
+  jira:projectPage:
+    - key: simops-command-center
+      resource: main-ui
+      resolver:
+        function: resolver-fn
+      title: SIMOPS Guard
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  jira:issuePanel:
+    - key: simops-permit-panel
+      resource: main-ui
+      resolver:
+        function: resolver-fn
+      title: SIMOPS Permit Gate
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  jira:workflowValidator:
+    - key: simops-approval-gate
+      name: SIMOPS Guard Approval Gate
+      description: Blocks Permit-to-Work transitions when an unresolved prohibited SIMOPS zone/hazard collision exists.
+      expression: >-
+        issue.properties['simops_guard'] == null ||
+        issue.properties['simops_guard'].status == 'CLEAR' ||
+        issue.properties['simops_guard'].status == 'MITIGATED' ||
+        issue.properties['simops_guard'].status == 'OVERRIDDEN'
+      errorMessage:
+        expression: >-
+          issue.properties['simops_guard'] != null && issue.properties['simops_guard'].blockReason != null
+            ? 'SIMOPS GUARD BLOCK: ' + issue.properties['simops_guard'].blockReason
+            : 'SIMOPS GUARD BLOCK: Unresolved spatial hazard collision prevents permit approval.'
+
+  trigger:
+    - key: simops-issue-event-trigger
+      function: trigger-fn
+      events:
+        - avi:jira:updated:issue
+        - avi:jira:deleted:issue
+      filter:
+        ignoreSelf: true
+
+  action:
+    - key: check-simops-collision
+      name: Check SIMOPS Collision
+      function: rovo-check-fn
+      actionVerb: GET
+      description: >-
+        Deterministically evaluates whether an existing Jira permit key or a proposed
+        zone, hazard class, and time window collides with active permits in the same
+        or adjacent facility zones using the site SIMOPS matrix.
+      inputs:
+        projectKey:
+          title: Project Key
+          type: string
+          required: true
+          description: Jira project key hosting the Permit-to-Work site (e.g., OPS).
+        issueKey:
+          title: Existing Issue Key
+          type: string
+          required: false
+          description: Existing Jira issue key to evaluate (e.g., OPS-12). Optional if zoneId, hazardClass, startTime, and endTime are provided.
+        zoneId:
+          title: Facility Zone ID
+          type: string
+          required: false
+          description: Target bay or zone ID (e.g., BAY-1, BAY-2, BAY-3, BAY-4, BAY-5, BAY-6).
+        hazardClass:
+          title: Hazard Class
+          type: string
+          required: false
+          description: Hazard class ID (HOT_WORK, FLAMMABLE_VENT, CONFINED_SPACE, HIGH_VOLTAGE, OVERHEAD_LIFT, RADIATION_NDT).
+        startTime:
+          title: Start Time (ISO 8601)
+          type: string
+          required: false
+          description: Planned start timestamp in ISO 8601 format.
+        endTime:
+          title: End Time (ISO 8601)
+          type: string
+          required: false
+          description: Planned end timestamp in ISO 8601 format.
+
+    - key: find-safe-window
+      name: Find Safe SIMOPS Window
+      function: rovo-safe-slot-fn
+      actionVerb: GET
+      description: >-
+        Computes the earliest collision-free time window for a work order in a target
+        zone and hazard class, honoring all same-zone and adjacent-zone SIMOPS exclusions.
+      inputs:
+        projectKey:
+          title: Project Key
+          type: string
+          required: true
+          description: Jira project key hosting the Permit-to-Work site.
+        zoneId:
+          title: Facility Zone ID
+          type: string
+          required: true
+          description: Target bay or zone ID (e.g., BAY-2).
+        hazardClass:
+          title: Hazard Class
+          type: string
+          required: true
+          description: Hazard class ID (e.g., HOT_WORK).
+        durationMinutes:
+          title: Duration (Minutes)
+          type: number
+          required: true
+          description: Required duration of the maintenance window in minutes.
+        earliestStart:
+          title: Earliest Start (ISO 8601)
+          type: string
+          required: false
+          description: Earliest acceptable ISO 8601 timestamp to begin searching.
+        excludeIssueKey:
+          title: Exclude Issue Key
+          type: string
+          required: false
+          description: Optional existing issue key being rescheduled so it does not collide with itself.
+
+    - key: get-site-simops-summary
+      name: Get Site SIMOPS Summary
+      function: rovo-summary-fn
+      actionVerb: GET
+      description: >-
+        Returns live facility-wide SIMOPS safety posture for a Jira project, including
+        prohibited collisions, permits blocked from approval, active zones, and overrides.
+      inputs:
+        projectKey:
+          title: Project Key
+          type: string
+          required: true
+          description: Jira project key hosting the Permit-to-Work site.
+
+  rovo:agent:
+    - key: simops-safety-officer-agent
+      name: SIMOPS Safety Officer
+      description: >-
+        Deterministic Simultaneous Operations (SIMOPS) safety analyst that detects
+        cross-zone hazard collisions and recommends conflict-free maintenance windows.
+      prompt: >
+        You are the SIMOPS Safety Officer for high-risk industrial, cleanroom, lab,
+        and data center operations tracked in Jira.
+        Always rely on the deterministic SIMOPS actions instead of guessing safety clearances.
+        When asked whether a permit is safe or why a transition is blocked, call
+        check-simops-collision and report the exact colliding ticket key, physical zones,
+        adjacency relationship (same zone vs adjacent zone), overlapping time window,
+        and violated SIMOPS rule.
+        Whenever a PROHIBITED collision is found, proactively call find-safe-window
+        and present the earliest conflict-free reschedule slot. Never invent safety approvals.
+      conversationStarters:
+        - Check active SIMOPS collisions in this project right now.
+        - Why is my Hot Work permit blocked from approval?
+        - Find the earliest safe 2-hour window for Hot Work in Bay 2.
+      actions:
+        - check-simops-collision
+        - find-safe-window
+        - get-site-simops-summary
+
+  rovo:skill:
+    - key: simops-safety-analyst-skill
+      source:
+        dir: agent/skills/simops-safety-analyst
+      dependencies:
+        tools:
+          - check-simops-collision
+          - find-safe-window
+          - get-site-simops-summary
+
+  rovo:mcp:
+    - key: simops-guard-mcp
+      name: SIMOPS Guard MCP
+      tools:
+        - check-simops-collision
+        - find-safe-window
+        - get-site-simops-summary
+
+  function:
+    - key: resolver-fn
+      handler: index.resolverHandler
+    - key: trigger-fn
+      handler: index.triggerHandler
+    - key: rovo-check-fn
+      handler: index.rovoCheckCollision
+    - key: rovo-safe-slot-fn
+      handler: index.rovoFindSafeWindow
+    - key: rovo-summary-fn
+      handler: index.rovoGetSiteSummary
+
+resources:
+  - key: main-ui
+    path: static/ui/build
+  - key: agent-skills
+    path: agent/skills
+
+permissions:
+  scopes:
+    - storage:app
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+
+app:
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  runtime:
+    name: nodejs22.x

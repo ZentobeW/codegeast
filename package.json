@@ -1,0 +1,26 @@
+{
+  "name": "simops-guard",
+  "version": "1.0.0",
+  "description": "SIMOPS Guard — Spatial & Hazard-Incompatibility Engine for High-Risk Operations on Atlassian Forge (Codegeist 2026)",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test src/engine/simopsEngine.test.js",
+    "build:ui": "npm --prefix static/ui run build",
+    "dev:ui": "npm --prefix static/ui run dev",
+    "install:all": "npm install && npm --prefix static/ui install",
+    "lint": "npx forge lint",
+    "deploy": "npm run build:ui && npx forge deploy"
+  },
+  "dependencies": {
+    "@forge/api": "^6.0.0",
+    "@forge/kvs": "^1.0.0",
+    "@forge/resolver": "^1.7.0"
+  },
+  "devDependencies": {
+    "@forge/cli": "^13.0.0"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
