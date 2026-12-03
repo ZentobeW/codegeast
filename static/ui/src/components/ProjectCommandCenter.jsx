@@ -1,22 +1,26 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { callBackend, openJiraIssue } from '../api/bridge.js';
 import ZoneFloorplan from './ZoneFloorplan.jsx';
+import PermitTimeline from './PermitTimeline.jsx';
 import SimopsMatrix from './SimopsMatrix.jsx';
 import OverrideDialog from './OverrideDialog.jsx';
 
 function formatWindow(startIso, endIso) {
   if (!startIso || !endIso) return 'Unscheduled';
-  const s = new Date(startIso);
-  const e = new Date(endIso);
-  const datePart = s.toISOString().slice(0, 10);
-  const startTime = s.toISOString().slice(11, 16);
-  const endTime = e.toISOString().slice(11, 16);
-  return `${datePart} · ${startTime}–${endTime} UTC`;
+  const datePart = startIso.slice(0, 10);
+  const startTime = startIso.slice(11, 16);
+  const endTime = endIso.slice(11, 16);
+  return `${datePart} ${startTime}-${endTime} UTC`;
 }
 
-export default function ProjectCommandCenter({ projectKey, onInspectIssue }) {
+export default function ProjectCommandCenter({
+  projectKey,
+  onInspectIssue,
+  theme,
+  onToggleTheme,
+}) {
   const [data, setData] = useState(null);
-  const [activeTab, setActiveTab] = useState('operations');
+  const [activeTab, setActiveTab] = useState('schedule');
   const [selectedZoneId, setSelectedZoneId] = useState(null);
   const [overrideTarget, setOverrideTarget] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -62,146 +66,162 @@ export default function ProjectCommandCenter({ projectKey, onInspectIssue }) {
 
   if (loading && !data) {
     return (
-      <div className="sg-shell">
-        <div className="sg-card">Loading facility SIMOPS posture for project {projectKey}...</div>
-      </div>
+      <main className="sg-app">
+        <div className="sg-plate">
+          <div className="sg-plate-body">
+            Loading spatial interlocks and Permit-to-Work schedule for project {projectKey}...
+          </div>
+        </div>
+      </main>
     );
   }
 
   if (!data) {
     return (
-      <div className="sg-shell">
-        <div className="sg-banner danger">
-          {error || 'Unable to load SIMOPS Guard.'}{' '}
+      <main className="sg-app">
+        <div className="sg-alert danger" role="alert">
+          <span>{error || 'Unable to load SIMOPS Guard.'}</span>
           <button type="button" className="sg-btn sg-btn-sm" onClick={loadDashboard}>
-            Retry
+            Retry Load
           </button>
         </div>
-      </div>
+      </main>
     );
   }
 
-  const hazardLabel = (id) =>
-    data.config.hazards.find((h) => h.id === id)?.label || id;
+  const hazardLabel = (id) => data.config.hazards.find((h) => h.id === id)?.label || id;
+  const permitByKey = Object.fromEntries(data.permits.map((p) => [p.issueKey, p]));
 
   const filteredPermits = selectedZoneId
     ? data.permits.filter((p) => p.zoneId === selectedZoneId)
     : data.permits;
 
+  const activeInterlocks = data.collisions.filter((c) => {
+    if (!selectedZoneId) return true;
+    return c.zoneA === selectedZoneId || c.zoneB === selectedZoneId;
+  });
+
+  const handleOpenIssue = (key) => {
+    if (onInspectIssue) {
+      onInspectIssue(key);
+    } else {
+      openJiraIssue(key);
+    }
+  };
+
   return (
-    <div className="sg-shell">
-      <header className="sg-header">
+    <main className="sg-app">
+      <header className="sg-masthead">
         <div>
-          <h1>SIMOPS Guard — {data.config.siteName}</h1>
-          <p>
-            Project <strong>{data.projectKey}</strong> · Deterministic spatial hazard exclusion and
-            Jira workflow approval gate
+          <div className="sg-brand-row">
+            <h1 className="sg-wordmark">SIMOPS GUARD</h1>
+            <span className="sg-site-tag">
+              PROJECT {data.projectKey} / {data.config.siteName}
+            </span>
+          </div>
+          <p className="sg-subtitle">
+            Simultaneous Operations hazard interlocks and Jira approval gates across physically
+            adjacent facility bays.
           </p>
         </div>
-        <div className="sg-actions">
-          <button
-            type="button"
-            className="sg-btn"
-            disabled={busy}
-            onClick={() =>
-              runAction('Recalculated all permits and synchronized Jira workflow gates.', () =>
-                callBackend('recalculateAll', { projectKey })
-              )
-            }
-          >
-            Recalculate & Sync Gates
-          </button>
-          <button
-            type="button"
-            className="sg-btn sg-btn-primary"
-            disabled={busy}
-            onClick={() =>
-              runAction(
-                'Seeded 6 industrial Permit-to-Work tickets with live cross-zone collisions.',
-                () => callBackend('seedDemoScenario', { projectKey })
-              )
-            }
-          >
-            Seed Industrial Demo
-          </button>
+
+        <div className="sg-masthead-right">
+          <div className="sg-posture-line" aria-label="Live facility interlock counts">
+            <span
+              className={`sg-posture-pill ${data.summary.prohibitedPairs > 0 ? 'danger' : 'clear'}`}
+            >
+              {data.summary.prohibitedPairs} PROHIBITED{' '}
+              {data.summary.prohibitedPairs === 1 ? 'BLOCK' : 'BLOCKS'}
+            </span>
+            <span className={`sg-posture-pill ${data.summary.blockedPermits > 0 ? 'danger' : ''}`}>
+              {data.summary.blockedPermits} PERMITS HELD
+            </span>
+            {data.summary.mitigationPermits > 0 && (
+              <span className="sg-posture-pill warn">
+                {data.summary.mitigationPermits} MITIGATE
+              </span>
+            )}
+            <span className="sg-posture-pill">
+              {data.summary.clearPermits}/{data.summary.totalPermits} CLEAR
+            </span>
+          </div>
+
+          <div className="sg-toolbar">
+            <button
+              type="button"
+              className="sg-btn sg-btn-sm"
+              aria-pressed={theme === 'dark'}
+              onClick={onToggleTheme}
+            >
+              {theme === 'dark' ? 'Switch to Light Plate' : 'Switch to Dark Console'}
+            </button>
+            <button
+              type="button"
+              className="sg-btn sg-btn-sm"
+              disabled={busy}
+              onClick={() =>
+                runAction('Recalculated facility bays and synchronized Jira workflow gates.', () =>
+                  callBackend('recalculateAll', { projectKey })
+                )
+              }
+            >
+              Sync Workflow Gates
+            </button>
+            <button
+              type="button"
+              className="sg-btn sg-btn-primary sg-btn-sm"
+              disabled={busy}
+              onClick={() =>
+                runAction(
+                  'Seeded 6 industrial Permit-to-Work tickets with active cross-bay blocks.',
+                  () => callBackend('seedDemoScenario', { projectKey })
+                )
+              }
+            >
+              Seed 6 Industrial Permits
+            </button>
+          </div>
         </div>
       </header>
 
-      {error && <div className="sg-banner danger" style={{ marginTop: 12 }}>{error}</div>}
-      {notice && <div className="sg-banner clear" style={{ marginTop: 12 }}>{notice}</div>}
+      {error && (
+        <div className="sg-alert danger" role="alert">
+          <span>{error}</span>
+          <button type="button" className="sg-btn sg-btn-sm" onClick={() => setError(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
 
-      <section className="sg-posture-strip" aria-label="Facility safety posture">
-        <div className={`sg-metric ${data.summary.blockedPermits > 0 ? 'danger' : ''}`}>
-          <div className="sg-metric-label">Workflow-Blocked Permits</div>
-          <div className="sg-metric-value tabular">{data.summary.blockedPermits}</div>
+      {notice && (
+        <div className="sg-alert clear" role="status">
+          <span>{notice}</span>
+          <button type="button" className="sg-btn sg-btn-sm" onClick={() => setNotice(null)}>
+            Dismiss
+          </button>
         </div>
-        <div className={`sg-metric ${data.summary.prohibitedPairs > 0 ? 'danger' : ''}`}>
-          <div className="sg-metric-label">Prohibited Collisions</div>
-          <div className="sg-metric-value tabular">{data.summary.prohibitedPairs}</div>
-        </div>
-        <div className={`sg-metric ${data.summary.mitigationPermits > 0 ? 'warn' : ''}`}>
-          <div className="sg-metric-label">Mitigation Advisories</div>
-          <div className="sg-metric-value tabular">{data.summary.mitigationPermits}</div>
-        </div>
-        <div className="sg-metric">
-          <div className="sg-metric-label">Active / Clear Permits</div>
-          <div className="sg-metric-value tabular">
-            {data.summary.clearPermits} / {data.summary.totalPermits}
-          </div>
-        </div>
-      </section>
+      )}
 
-      <nav className="sg-tabs" role="tablist" aria-label="SIMOPS Command Center sections">
-        <button
-          type="button"
-          role="tab"
-          className="sg-tab"
-          aria-selected={activeTab === 'operations'}
-          onClick={() => setActiveTab('operations')}
-        >
-          Floorplan & Permit Queue ({data.permits.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          className="sg-tab"
-          aria-selected={activeTab === 'matrix'}
-          onClick={() => setActiveTab('matrix')}
-        >
-          SIMOPS Hazard Matrix
-        </button>
-        <button
-          type="button"
-          role="tab"
-          className="sg-tab"
-          aria-selected={activeTab === 'audit'}
-          onClick={() => setActiveTab('audit')}
-        >
-          Audit Ledger ({data.auditLog.length})
-        </button>
-      </nav>
-
-      {activeTab === 'operations' && (
-        <>
-          <section className="sg-card">
-            <div className="sg-card-head">
-              <div>
-                <h2>Facility Spatial Adjacency Floorplan</h2>
-                <p>
-                  Solid crimson lines mark active prohibited cross-zone collisions. Click any bay to
-                  filter the permit queue below.
-                </p>
-              </div>
-              {selectedZoneId && (
-                <button
-                  type="button"
-                  className="sg-btn sg-btn-sm"
-                  onClick={() => setSelectedZoneId(null)}
-                >
-                  Clear filter ({selectedZoneId})
-                </button>
-              )}
+      {/* Asymmetric Control-Room Split: Focal Floorplan + Overlap Timeline Left, Interlock Resolution Rail Right */}
+      <div className="sg-hero-split">
+        <section className="sg-plate" aria-label="Facility spatial mimic panel">
+          <div className="sg-plate-header">
+            <div>
+              <span className="sg-plate-index">01 / SPATIAL MIMIC PANEL</span>
+              <h2 className="sg-plate-title">Facility Adjacency & Active Interlocks</h2>
             </div>
+            {selectedZoneId && (
+              <button
+                type="button"
+                className="sg-btn sg-btn-sm"
+                onClick={() => setSelectedZoneId(null)}
+              >
+                Show All Bays (Filtered: {selectedZoneId})
+              </button>
+            )}
+          </div>
+
+          <div className="sg-plate-body">
             <ZoneFloorplan
               zones={data.config.zones}
               adjacencies={data.config.adjacencies}
@@ -210,28 +230,27 @@ export default function ProjectCommandCenter({ projectKey, onInspectIssue }) {
               selectedZoneId={selectedZoneId}
               onSelectZone={setSelectedZoneId}
             />
-          </section>
+            <PermitTimeline permits={filteredPermits} onInspectIssue={handleOpenIssue} />
+          </div>
+        </section>
 
-          <section className="sg-card">
-            <div className="sg-card-head">
-              <div>
-                <h2>
-                  Active Permit-to-Work Queue
-                  {selectedZoneId ? ` — ${selectedZoneId}` : ''}
-                </h2>
-                <p>
-                  Permits marked PROHIBITED are hard-blocked from Jira approval by the native
-                  SIMOPS Guard Workflow Validator.
-                </p>
-              </div>
+        <aside className="sg-plate" aria-label="Live collision resolution queue">
+          <div className="sg-plate-header">
+            <div>
+              <span className="sg-plate-index">02 / LIVE INTERLOCK RAIL</span>
+              <h2 className="sg-plate-title">
+                Active Collisions ({activeInterlocks.length})
+              </h2>
             </div>
+          </div>
 
-            {filteredPermits.length === 0 ? (
+          <div className="sg-plate-body">
+            {data.permits.length === 0 ? (
               <div className="sg-empty">
-                <h3>No permits scheduled in {selectedZoneId || `project ${projectKey}`}</h3>
+                <h3>No permits loaded yet</h3>
                 <p>
-                  Open any Jira ticket and configure its SIMOPS Permit Gate panel, or click Seed
-                  Industrial Demo to populate realistic cross-bay operations immediately.
+                  Seed 6 industrial permits or configure the SIMOPS Permit Gate panel on any Jira
+                  ticket to inspect live cross-bay collisions.
                 </p>
                 <button
                   type="button"
@@ -243,20 +262,196 @@ export default function ProjectCommandCenter({ projectKey, onInspectIssue }) {
                     )
                   }
                 >
-                  Seed Industrial Demo
+                  Seed 6 Industrial Permits
                 </button>
+              </div>
+            ) : activeInterlocks.length === 0 ? (
+              <div className="sg-interlock-card clear">
+                <div className="sg-interlock-top">
+                  <span className="sg-badge CLEAR">ALL INTERLOCKS CLEAR</span>
+                </div>
+                <p style={{ margin: 0, fontSize: '0.84rem' }}>
+                  No active hazard collisions detected
+                  {selectedZoneId ? ` in ${selectedZoneId}` : ' across any adjacent bay'}. All
+                  scheduled permits pass the Jira workflow approval gate.
+                </p>
+              </div>
+            ) : (
+              <div className="sg-interlock-list">
+                {activeInterlocks.map((collision) => {
+                  const permitB = permitByKey[collision.issueB];
+                  const isProhibit = collision.rule === 'PROHIBIT';
+                  const isOverridden =
+                    permitByKey[collision.issueA]?.evaluation?.status === 'OVERRIDDEN' &&
+                    permitB?.evaluation?.status === 'OVERRIDDEN';
+
+                  return (
+                    <article
+                      key={collision.pairId}
+                      className={`sg-interlock-card ${isProhibit ? '' : 'warn'}`}
+                    >
+                      <div className="sg-interlock-top">
+                        <span className="sg-interlock-pair">
+                          <button
+                            type="button"
+                            className="sg-link-btn"
+                            onClick={() => handleOpenIssue(collision.issueA)}
+                          >
+                            {collision.issueA}
+                          </button>{' '}
+                          x{' '}
+                          <button
+                            type="button"
+                            className="sg-link-btn"
+                            onClick={() => handleOpenIssue(collision.issueB)}
+                          >
+                            {collision.issueB}
+                          </button>
+                        </span>
+                        <span className={`sg-badge ${collision.rule}`}>
+                          {isProhibit ? 'PROHIBITED' : 'MITIGATE'}
+                        </span>
+                      </div>
+
+                      <p className="sg-interlock-meta">
+                        <strong className="sg-mono">
+                          {collision.zoneA} ({collision.hazardA.replace('_', ' ')})
+                        </strong>{' '}
+                        collides with{' '}
+                        <strong className="sg-mono">
+                          {collision.zoneB} ({collision.hazardB.replace('_', ' ')})
+                        </strong>{' '}
+                        for <strong className="sg-mono">{collision.overlapMinutes}m</strong> (
+                        {collision.spatialRelation === 'SAME_ZONE'
+                          ? 'Same bay'
+                          : collision.barrier}
+                        ).
+                      </p>
+
+                      <p className="sg-interlock-rationale">{collision.rationale}</p>
+
+                      {isProhibit && permitB && !isOverridden && (
+                        <div className="sg-interlock-actions">
+                          <button
+                            type="button"
+                            className="sg-btn sg-btn-signal sg-btn-sm"
+                            disabled={busy}
+                            onClick={() =>
+                              runAction(
+                                `Moved ${permitB.issueKey} to earliest conflict-free slot.`,
+                                () =>
+                                  callBackend('applySafeWindow', {
+                                    projectKey,
+                                    issueKey: permitB.issueKey,
+                                  })
+                              )
+                            }
+                          >
+                            Move {permitB.issueKey} to Safe Slot
+                          </button>
+                          <button
+                            type="button"
+                            className="sg-btn sg-btn-sm"
+                            disabled={busy}
+                            onClick={() => setOverrideTarget(permitB)}
+                          >
+                            Override {permitB.issueKey}
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </aside>
+      </div>
+
+      {/* Lower Operations Workspace */}
+      <nav className="sg-tabs" role="tablist" aria-label="SIMOPS workspace views">
+        <button
+          type="button"
+          role="tab"
+          className="sg-tab"
+          aria-selected={activeTab === 'schedule'}
+          onClick={() => setActiveTab('schedule')}
+        >
+          03 / Permit Schedule ({filteredPermits.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          className="sg-tab"
+          aria-selected={activeTab === 'matrix'}
+          onClick={() => setActiveTab('matrix')}
+        >
+          04 / SIMOPS Hazard Matrix
+        </button>
+        <button
+          type="button"
+          role="tab"
+          className="sg-tab"
+          aria-selected={activeTab === 'audit'}
+          onClick={() => setActiveTab('audit')}
+        >
+          05 / Immutable Audit Ledger ({data.auditLog.length})
+        </button>
+      </nav>
+
+      {activeTab === 'schedule' && (
+        <section className="sg-plate" aria-label="Permit schedule ledger">
+          <div className="sg-plate-header">
+            <div>
+              <span className="sg-plate-index">03 / PERMIT LEDGER</span>
+              <h2 className="sg-plate-title">
+                Scheduled Permits{selectedZoneId ? ` in ${selectedZoneId}` : ''}
+              </h2>
+            </div>
+            <span className="sg-mono" style={{ fontSize: '0.76rem', color: 'var(--sg-ink-muted)' }}>
+              Workflow Validator blocks Jira transitions on PROHIBITED permits
+            </span>
+          </div>
+
+          <div className="sg-plate-body">
+            {filteredPermits.length === 0 ? (
+              <div className="sg-empty">
+                <h3>No permits match {selectedZoneId || `project ${projectKey}`}</h3>
+                <p>Clear the bay filter or seed the industrial demo dataset to inspect permits.</p>
+                {selectedZoneId ? (
+                  <button
+                    type="button"
+                    className="sg-btn"
+                    onClick={() => setSelectedZoneId(null)}
+                  >
+                    Show All Bays
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="sg-btn sg-btn-primary"
+                    disabled={busy}
+                    onClick={() =>
+                      runAction('Seeded 6 industrial Permit-to-Work tickets.', () =>
+                        callBackend('seedDemoScenario', { projectKey })
+                      )
+                    }
+                  >
+                    Seed 6 Industrial Permits
+                  </button>
+                )}
               </div>
             ) : (
               <div className="sg-table-wrap">
-                <table className="sg-table">
+                <table className="sg-table sg-table-responsive">
                   <thead>
                     <tr>
                       <th>Permit</th>
-                      <th>Safety Gate</th>
+                      <th>Gate Status</th>
                       <th>Bay & Hazard</th>
-                      <th>Scheduled Window</th>
-                      <th>Active Collisions</th>
-                      <th>Resolution</th>
+                      <th>Window (UTC)</th>
+                      <th>Collisions</th>
+                      <th>Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -264,74 +459,71 @@ export default function ProjectCommandCenter({ projectKey, onInspectIssue }) {
                       const ev = permit.evaluation;
                       return (
                         <tr key={permit.issueKey}>
-                          <td>
+                          <td data-label="Permit">
                             <button
                               type="button"
-                              className="sg-link-btn tabular"
-                              onClick={() =>
-                                onInspectIssue
-                                  ? onInspectIssue(permit.issueKey)
-                                  : openJiraIssue(permit.issueKey)
-                              }
+                              className="sg-link-btn"
+                              onClick={() => handleOpenIssue(permit.issueKey)}
                             >
                               {permit.issueKey}
                             </button>
-                            <div style={{ fontSize: 12, color: '#44546f', marginTop: 2 }}>
+                            <div style={{ fontSize: '0.82rem', color: 'var(--sg-ink-muted)', marginTop: 2 }}>
                               {permit.summary}
                             </div>
                           </td>
-                          <td>
+                          <td data-label="Gate Status">
                             <span className={`sg-badge ${ev.status}`}>
                               {ev.status.replace('_', ' ')}
                             </span>
                             {ev.overrideApplied && (
-                              <div style={{ fontSize: 11, color: '#5e4db2', marginTop: 4 }}>
-                                Signed by {ev.overrideApplied.approvedBy}
+                              <div
+                                style={{
+                                  fontSize: '0.76rem',
+                                  color: 'var(--sg-override-fg)',
+                                  marginTop: 4,
+                                }}
+                              >
+                                Signed: {ev.overrideApplied.approvedBy}
                               </div>
                             )}
                           </td>
-                          <td>
-                            <strong>{permit.zoneId}</strong>
-                            <div style={{ fontSize: 12, color: '#44546f' }}>
+                          <td data-label="Bay & Hazard">
+                            <strong className="sg-mono">{permit.zoneId}</strong>
+                            <div style={{ fontSize: '0.8rem', color: 'var(--sg-ink-muted)' }}>
                               {hazardLabel(permit.hazardClass)}
                             </div>
                           </td>
-                          <td className="tabular" style={{ whiteSpace: 'nowrap' }}>
+                          <td data-label="Window (UTC)" className="sg-mono" style={{ whiteSpace: 'nowrap' }}>
                             {formatWindow(permit.startTime, permit.endTime)}
                           </td>
-                          <td>
+                          <td data-label="Collisions">
                             {ev.collisions.length === 0 ? (
-                              <span style={{ color: '#216e4e', fontSize: 12 }}>
-                                No conflicting permits
+                              <span style={{ color: 'var(--sg-clear-fg)', fontSize: '0.82rem' }}>
+                                Clear
                               </span>
                             ) : (
                               ev.collisions.map((c) => (
-                                <div
-                                  key={`${permit.issueKey}-${c.otherIssueKey}`}
-                                  style={{ marginBottom: 6, fontSize: 12 }}
-                                >
+                                <div key={c.otherIssueKey} style={{ marginBottom: 6, fontSize: '0.8rem' }}>
                                   <span className={`sg-badge ${c.rule}`} style={{ marginRight: 6 }}>
                                     {c.rule}
                                   </span>
-                                  <strong>{c.otherIssueKey}</strong> ({c.otherZoneId} ·{' '}
-                                  {c.spatialRelation === 'SAME_ZONE' ? 'same bay' : 'adjacent'}) ·{' '}
-                                  <span className="tabular">{c.overlapMinutes}m</span>
-                                  <div style={{ color: '#44546f', marginTop: 2 }}>{c.rationale}</div>
+                                  <strong className="sg-mono">{c.otherIssueKey}</strong> ({c.otherZoneId},{' '}
+                                  <span className="sg-mono">{c.overlapMinutes}m</span>)
                                 </div>
                               ))
                             )}
                           </td>
-                          <td>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <td data-label="Action">
+                            <div className="sg-toolbar">
                               {ev.isBlocked && (
                                 <>
                                   <button
                                     type="button"
-                                    className="sg-btn sg-btn-primary sg-btn-sm"
+                                    className="sg-btn sg-btn-signal sg-btn-sm"
                                     disabled={busy}
                                     onClick={() =>
                                       runAction(
-                                        `Rescheduled ${permit.issueKey} to earliest collision-free slot.`,
+                                        `Rescheduled ${permit.issueKey} to earliest safe slot.`,
                                         () =>
                                           callBackend('applySafeWindow', {
                                             projectKey,
@@ -348,14 +540,14 @@ export default function ProjectCommandCenter({ projectKey, onInspectIssue }) {
                                     disabled={busy}
                                     onClick={() => setOverrideTarget(permit)}
                                   >
-                                    Safety Override
+                                    Override
                                   </button>
                                 </>
                               )}
                               {ev.status === 'OVERRIDDEN' && (
                                 <button
                                   type="button"
-                                  className="sg-btn sg-btn-danger sg-btn-sm"
+                                  className="sg-btn sg-btn-sm"
                                   disabled={busy}
                                   onClick={() =>
                                     runAction(
@@ -371,6 +563,15 @@ export default function ProjectCommandCenter({ projectKey, onInspectIssue }) {
                                   Revoke Override
                                 </button>
                               )}
+                              {!ev.isBlocked && ev.status !== 'OVERRIDDEN' && (
+                                <button
+                                  type="button"
+                                  className="sg-btn sg-btn-sm"
+                                  onClick={() => handleOpenIssue(permit.issueKey)}
+                                >
+                                  Inspect Gate
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -380,8 +581,8 @@ export default function ProjectCommandCenter({ projectKey, onInspectIssue }) {
                 </table>
               </div>
             )}
-          </section>
-        </>
+          </div>
+        </section>
       )}
 
       {activeTab === 'matrix' && (
@@ -391,7 +592,7 @@ export default function ProjectCommandCenter({ projectKey, onInspectIssue }) {
           busy={busy}
           onToggleRule={(ruleChange) =>
             runAction(
-              `Updated ${ruleChange.hazardA} x ${ruleChange.hazardB} to ${ruleChange.rule}.`,
+              `Updated ${ruleChange.hazardA} x ${ruleChange.hazardB} to ${ruleChange.rule} (${ruleChange.scope}).`,
               () => callBackend('updateMatrixRule', { projectKey, ...ruleChange })
             )
           }
@@ -399,51 +600,55 @@ export default function ProjectCommandCenter({ projectKey, onInspectIssue }) {
       )}
 
       {activeTab === 'audit' && (
-        <section className="sg-card">
-          <div className="sg-card-head">
+        <section className="sg-plate" aria-label="Immutable audit ledger">
+          <div className="sg-plate-header">
             <div>
-              <h2>Immutable SIMOPS Audit Ledger</h2>
-              <p>Every workflow gate evaluation, safe-window move, matrix edit, and Safety Officer override.</p>
+              <span className="sg-plate-index">05 / AUDIT TRAIL</span>
+              <h2 className="sg-plate-title">Immutable SIMOPS Audit Ledger</h2>
             </div>
           </div>
 
-          {data.auditLog.length === 0 ? (
-            <div className="sg-empty">
-              <h3>No audit events recorded yet</h3>
-              <p>Actions taken in the Command Center or Issue Permit Gate appear here automatically.</p>
-            </div>
-          ) : (
-            <div className="sg-table-wrap">
-              <table className="sg-table">
-                <thead>
-                  <tr>
-                    <th>Timestamp (UTC)</th>
-                    <th>Action</th>
-                    <th>Permit</th>
-                    <th>Actor</th>
-                    <th>Detail</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.auditLog.map((entry) => (
-                    <tr key={entry.id}>
-                      <td className="tabular" style={{ whiteSpace: 'nowrap', fontSize: 12 }}>
-                        {entry.timestamp.replace('T', ' ').slice(0, 19)}
-                      </td>
-                      <td>
-                        <span className={`sg-badge ${entry.status || 'CLEAR'}`}>
-                          {entry.action}
-                        </span>
-                      </td>
-                      <td className="tabular">{entry.issueKey || '—'}</td>
-                      <td>{entry.actor}</td>
-                      <td>{entry.detail}</td>
+          <div className="sg-plate-body">
+            {data.auditLog.length === 0 ? (
+              <div className="sg-empty">
+                <h3>No audit entries yet</h3>
+                <p>Every permit change, safe-slot reschedule, matrix update, and override logs here.</p>
+              </div>
+            ) : (
+              <div className="sg-table-wrap">
+                <table className="sg-table sg-table-responsive">
+                  <thead>
+                    <tr>
+                      <th>Timestamp (UTC)</th>
+                      <th>Event</th>
+                      <th>Permit</th>
+                      <th>Actor</th>
+                      <th>Detail</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  </thead>
+                  <tbody>
+                    {data.auditLog.map((entry) => (
+                      <tr key={entry.id}>
+                        <td data-label="Timestamp" className="sg-mono" style={{ whiteSpace: 'nowrap', fontSize: '0.78rem' }}>
+                          {entry.timestamp.replace('T', ' ').slice(0, 19)}
+                        </td>
+                        <td data-label="Event">
+                          <span className={`sg-badge ${entry.status || 'CLEAR'}`}>
+                            {entry.action}
+                          </span>
+                        </td>
+                        <td data-label="Permit" className="sg-mono">
+                          {entry.issueKey || 'SITE'}
+                        </td>
+                        <td data-label="Actor">{entry.actor}</td>
+                        <td data-label="Detail">{entry.detail}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </section>
       )}
 
@@ -454,12 +659,12 @@ export default function ProjectCommandCenter({ projectKey, onInspectIssue }) {
         onClose={() => setOverrideTarget(null)}
         onSubmit={async (payload) => {
           await runAction(
-            `Recorded audited Safety Officer override for ${payload.issueKey}; approval gate unlocked.`,
+            `Recorded Safety Officer override for ${payload.issueKey}; approval gate unlocked.`,
             () => callBackend('recordSafetyOverride', { projectKey, ...payload })
           );
           setOverrideTarget(null);
         }}
       />
-    </div>
+    </main>
   );
 }

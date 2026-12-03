@@ -1,4 +1,3 @@
-import { invoke as forgeInvoke, view, router } from '@forge/bridge';
 import {
   createDefaultSiteConfig,
   buildDemoPermitTemplates,
@@ -10,6 +9,18 @@ import {
 } from '../../../../src/engine/simopsEngine.js';
 
 let isForgeRuntime = false;
+let forgeBridgeModule = null;
+
+function hasForgeBridge() {
+  return Boolean(globalThis.__bridge && globalThis.__bridge.callBridge);
+}
+
+async function loadForgeBridge() {
+  if (!forgeBridgeModule) {
+    forgeBridgeModule = await import('@forge/bridge');
+  }
+  return forgeBridgeModule;
+}
 
 // In-browser deterministic state used ONLY when previewing outside Jira Cloud (npm run dev:ui)
 const localState = {
@@ -56,26 +67,29 @@ function computeLocalDashboard() {
 }
 
 export async function getAppContext() {
-  try {
-    const ctx = await Promise.race([
-      view.getContext(),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('Not inside Forge iframe')), 900)
-      ),
-    ]);
-    if (ctx && ctx.moduleKey) {
-      isForgeRuntime = true;
-      return {
-        isForge: true,
-        moduleKey: ctx.moduleKey,
-        projectKey:
-          ctx.extension?.project?.key ||
-          (ctx.extension?.issue?.key ? ctx.extension.issue.key.split('-')[0] : 'OPS'),
-        issueKey: ctx.extension?.issue?.key || null,
-      };
+  if (hasForgeBridge()) {
+    try {
+      const { view } = await loadForgeBridge();
+      const ctx = await Promise.race([
+        view.getContext(),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Forge bridge timeout')), 1500)
+        ),
+      ]);
+      if (ctx && ctx.moduleKey) {
+        isForgeRuntime = true;
+        return {
+          isForge: true,
+          moduleKey: ctx.moduleKey,
+          projectKey:
+            ctx.extension?.project?.key ||
+            (ctx.extension?.issue?.key ? ctx.extension.issue.key.split('-')[0] : 'OPS'),
+          issueKey: ctx.extension?.issue?.key || null,
+        };
+      }
+    } catch {
+      // Fallback to standalone preview mode
     }
-  } catch {
-    // Fallback to standalone preview mode
   }
 
   isForgeRuntime = false;
@@ -90,13 +104,15 @@ export async function getAppContext() {
 
 export async function openJiraIssue(issueKey) {
   if (isForgeRuntime) {
+    const { router } = await loadForgeBridge();
     await router.open(`/browse/${issueKey}`);
   }
 }
 
 export async function callBackend(fnName, payload = {}) {
   if (isForgeRuntime) {
-    return forgeInvoke(fnName, payload);
+    const { invoke } = await loadForgeBridge();
+    return invoke(fnName, payload);
   }
 
   // Standalone preview executes the exact same deterministic SIMOPS engine locally
@@ -130,7 +146,7 @@ export async function callBackend(fnName, payload = {}) {
         issueKey,
         issueMeta: {
           issueKey,
-          summary: permit?.summary || `${issueKey} — Unscheduled Permit`,
+          summary: permit?.summary || `${issueKey}: Unscheduled Permit`,
           jiraStatus: permit?.jiraStatus || 'Pending Approval',
         },
         permit,

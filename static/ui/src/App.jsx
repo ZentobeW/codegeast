@@ -3,10 +3,30 @@ import { getAppContext } from './api/bridge.js';
 import ProjectCommandCenter from './components/ProjectCommandCenter.jsx';
 import IssuePermitPanel from './components/IssuePermitPanel.jsx';
 
+function readInitialTheme() {
+  try {
+    const saved = window.localStorage.getItem('simops-guard-theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // Ignore storage errors inside restricted iframes
+  }
+  return 'light';
+}
+
 export default function App() {
   const [ctx, setCtx] = useState(null);
+  const [theme, setTheme] = useState(readInitialTheme);
   const [previewMode, setPreviewMode] = useState('simops-command-center');
   const [previewIssueKey, setPreviewIssueKey] = useState('OPS-102');
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      window.localStorage.setItem('simops-guard-theme', theme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [theme]);
 
   useEffect(() => {
     getAppContext().then((resolved) => {
@@ -16,11 +36,15 @@ export default function App() {
     });
   }, []);
 
+  const toggleTheme = () => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+
   if (!ctx) {
     return (
-      <div className="sg-shell">
-        <div className="sg-card">Initializing SIMOPS Guard...</div>
-      </div>
+      <main className="sg-app">
+        <div className="sg-plate">
+          <div className="sg-plate-body">Initializing SIMOPS Guard control plate...</div>
+        </div>
+      </main>
     );
   }
 
@@ -30,29 +54,31 @@ export default function App() {
   return (
     <>
       {!ctx.isForge && (
-        <div className="sg-preview-bar">
-          <span>
-            <strong>SIMOPS Guard Local Sandbox</strong> — Running live deterministic engine outside
-            Jira Cloud
+        <div className="sg-sandbox-bar" role="region" aria-label="Local sandbox controls">
+          <span className="sg-mono">
+            LOCAL SANDBOX / DETERMINISTIC ENGINE ACTIVE OUTSIDE JIRA
           </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="sg-sandbox-controls">
             <button
               type="button"
-              className={activeModule === 'simops-command-center' ? 'active' : ''}
+              className="sg-sandbox-btn"
+              aria-pressed={activeModule === 'simops-command-center'}
               onClick={() => setPreviewMode('simops-command-center')}
             >
               Project Command Center
             </button>
             <button
               type="button"
-              className={activeModule === 'simops-permit-panel' ? 'active' : ''}
+              className="sg-sandbox-btn"
+              aria-pressed={activeModule === 'simops-permit-panel'}
               onClick={() => setPreviewMode('simops-permit-panel')}
             >
               Issue Permit Gate
             </button>
             {activeModule === 'simops-permit-panel' && (
               <select
-                aria-label="Select demo ticket"
+                className="sg-sandbox-select"
+                aria-label="Select demo permit"
                 value={previewIssueKey}
                 onChange={(e) => setPreviewIssueKey(e.target.value)}
               >
@@ -68,10 +94,17 @@ export default function App() {
       )}
 
       {activeModule === 'simops-permit-panel' ? (
-        <IssuePermitPanel projectKey={ctx.projectKey} issueKey={activeIssueKey} />
+        <IssuePermitPanel
+          projectKey={ctx.projectKey}
+          issueKey={activeIssueKey}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
       ) : (
         <ProjectCommandCenter
           projectKey={ctx.projectKey}
+          theme={theme}
+          onToggleTheme={toggleTheme}
           onInspectIssue={
             ctx.isForge
               ? null

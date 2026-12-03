@@ -19,7 +19,7 @@ export const PERMIT_STATUS = Object.freeze({
 export const DEFAULT_ZONES = [
   {
     id: 'BAY-1',
-    name: 'Bay 1 — Solvent & Cryo Manifold',
+    name: 'Bay 1: Solvent & Cryo Manifold',
     shortName: 'Bay 1',
     category: 'Process Fluid',
     x: 40,
@@ -29,7 +29,7 @@ export const DEFAULT_ZONES = [
   },
   {
     id: 'BAY-2',
-    name: 'Bay 2 — Fabrication & Welding',
+    name: 'Bay 2: Fabrication & Welding',
     shortName: 'Bay 2',
     category: 'Mechanical',
     x: 295,
@@ -39,7 +39,7 @@ export const DEFAULT_ZONES = [
   },
   {
     id: 'BAY-3',
-    name: 'Bay 3 — Main Switchgear',
+    name: 'Bay 3: Main Switchgear',
     shortName: 'Bay 3',
     category: 'High Voltage',
     x: 550,
@@ -49,7 +49,7 @@ export const DEFAULT_ZONES = [
   },
   {
     id: 'BAY-4',
-    name: 'Bay 4 — ISO-5 Cleanroom',
+    name: 'Bay 4: ISO-5 Cleanroom',
     shortName: 'Bay 4',
     category: 'Controlled Env',
     x: 40,
@@ -59,7 +59,7 @@ export const DEFAULT_ZONES = [
   },
   {
     id: 'BAY-5',
-    name: 'Bay 5 — Overhead Crane Corridor',
+    name: 'Bay 5: Overhead Crane Corridor',
     shortName: 'Bay 5',
     category: 'Heavy Rigging',
     x: 295,
@@ -69,7 +69,7 @@ export const DEFAULT_ZONES = [
   },
   {
     id: 'BAY-6',
-    name: 'Bay 6 — Propulsion Test Rig',
+    name: 'Bay 6: Propulsion Test Rig',
     shortName: 'Bay 6',
     category: 'Testing',
     x: 550,
@@ -149,7 +149,7 @@ function buildDefaultMatrix() {
 export function createDefaultSiteConfig(projectKey = 'OPS') {
   return {
     projectKey,
-    siteName: 'Apex Cleanroom & Propulsion Facility — Sector North',
+    siteName: 'Apex Cleanroom & Propulsion Facility, Sector North',
     zones: DEFAULT_ZONES.map((z) => ({ ...z })),
     adjacencies: DEFAULT_ADJACENCIES.map((e) => ({ ...e })),
     hazards: DEFAULT_HAZARDS.map((h) => ({ ...h })),
@@ -173,7 +173,7 @@ export function buildDemoPermitTemplates(baseDate = new Date()) {
   return [
     {
       seedId: 'PTW-1',
-      summary: '[PTW] Cryo Manifold Solvent Purge & Line Venting — Bay 1',
+      summary: '[PTW] Cryo Manifold Solvent Purge & Line Venting (Bay 1)',
       description: 'Controlled nitrogen purge and isopropyl solvent line venting on Cryo Manifold B1-04.',
       zoneId: 'BAY-1',
       hazardClass: 'FLAMMABLE_VENT',
@@ -183,7 +183,7 @@ export function buildDemoPermitTemplates(baseDate = new Date()) {
     },
     {
       seedId: 'PTW-2',
-      summary: '[PTW] TIG Structural Frame Welding on Support Cradle — Bay 2',
+      summary: '[PTW] TIG Structural Frame Welding on Support Cradle (Bay 2)',
       description: 'High-amperage TIG welding on actuator mount frame in Fabrication Bay 2.',
       zoneId: 'BAY-2',
       hazardClass: 'HOT_WORK',
@@ -193,7 +193,7 @@ export function buildDemoPermitTemplates(baseDate = new Date()) {
     },
     {
       seedId: 'PTW-3',
-      summary: '[PTW] 13.8kV Main Busbar Breaker Calibration (LOTO) — Bay 3',
+      summary: '[PTW] 13.8kV Main Busbar Breaker Calibration LOTO (Bay 3)',
       description: 'Primary substation switchgear lockout/tagout and relay calibration.',
       zoneId: 'BAY-3',
       hazardClass: 'HIGH_VOLTAGE',
@@ -203,7 +203,7 @@ export function buildDemoPermitTemplates(baseDate = new Date()) {
     },
     {
       seedId: 'PTW-4',
-      summary: '[PTW] 12-Ton Cryo Vessel Gantry Lift — Bay 5',
+      summary: '[PTW] 12-Ton Cryo Vessel Gantry Lift (Bay 5)',
       description: 'Overhead bridge crane rigging to relocate pressure vessel from staging to Bay 6 transfer rail.',
       zoneId: 'BAY-5',
       hazardClass: 'OVERHEAD_LIFT',
@@ -213,7 +213,7 @@ export function buildDemoPermitTemplates(baseDate = new Date()) {
     },
     {
       seedId: 'PTW-5',
-      summary: '[PTW] Weld Seam Gamma Radiography (NDT) — Bay 6',
+      summary: '[PTW] Weld Seam Gamma Radiography NDT (Bay 6)',
       description: 'Ir-192 radiographic weld inspection on propulsion nozzle housing inside Bay 6 test cell.',
       zoneId: 'BAY-6',
       hazardClass: 'RADIATION_NDT',
@@ -223,7 +223,7 @@ export function buildDemoPermitTemplates(baseDate = new Date()) {
     },
     {
       seedId: 'PTW-6',
-      summary: '[PTW] HEPA Plenum Confined Space Filter Swap — Bay 4',
+      summary: '[PTW] HEPA Plenum Confined Space Filter Swap (Bay 4)',
       description: 'Scheduled confined-space airlock entry to replace ISO-5 cleanroom ceiling HEPA filters.',
       zoneId: 'BAY-4',
       hazardClass: 'CONFINED_SPACE',

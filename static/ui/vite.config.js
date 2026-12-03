@@ -6,6 +6,12 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   base: './',
   plugins: [react()],
+  server: {
+    fs: {
+      // Allow importing the shared pure JS SIMOPS engine from ../../src/engine
+      allow: ['../..'],
+    },
+  },
   build: {
     outDir: 'build',
     emptyOutDir: true,

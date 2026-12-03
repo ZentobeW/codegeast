@@ -1,10 +1,34 @@
 import React from 'react';
 
-const STATUS_STYLE = {
-  PROHIBITED: { fill: '#ffeceb', stroke: '#ae2e24', text: '#ae2e24', label: 'BLOCKED' },
-  MITIGATION_REQUIRED: { fill: '#fff7d6', stroke: '#974f0c', text: '#7f5f01', label: 'MITIGATE' },
-  OVERRIDDEN: { fill: '#f3f0ff', stroke: '#5e4db2', text: '#5e4db2', label: 'OVERRIDDEN' },
-  CLEAR: { fill: '#ffffff', stroke: '#8590a2', text: '#216e4e', label: 'CLEAR' },
+const STATUS_META = {
+  PROHIBITED: {
+    fill: 'url(#sg-hazard-hatch)',
+    stroke: 'var(--sg-danger-fg)',
+    badgeFill: 'var(--sg-danger-solid)',
+    badgeText: 'var(--sg-danger-solid-fg)',
+    label: 'BLOCKED',
+  },
+  MITIGATION_REQUIRED: {
+    fill: 'var(--sg-warn-bg)',
+    stroke: 'var(--sg-warn-border)',
+    badgeFill: 'var(--sg-warn-bg)',
+    badgeText: 'var(--sg-warn-fg)',
+    label: 'MITIGATE',
+  },
+  OVERRIDDEN: {
+    fill: 'var(--sg-override-bg)',
+    stroke: 'var(--sg-override-border)',
+    badgeFill: 'var(--sg-override-bg)',
+    badgeText: 'var(--sg-override-fg)',
+    label: 'OVERRIDDEN',
+  },
+  CLEAR: {
+    fill: 'var(--sg-plate)',
+    stroke: 'var(--sg-border)',
+    badgeFill: 'var(--sg-clear-bg)',
+    badgeText: 'var(--sg-clear-fg)',
+    label: 'CLEAR',
+  },
 };
 
 function centerOf(zone) {
@@ -23,19 +47,64 @@ export default function ZoneFloorplan({
   onSelectZone,
 }) {
   const zoneMap = Object.fromEntries(zones.map((z) => [z.id, z]));
-  const edgeConflictByKey = Object.fromEntries(
-    edgeConflicts.map((e) => [e.edgeKey, e])
-  );
+  const edgeConflictByKey = Object.fromEntries(edgeConflicts.map((e) => [e.edgeKey, e]));
 
   return (
     <div>
       <svg
         className="sg-floorplan-svg"
-        viewBox="0 0 800 375"
+        viewBox="0 0 800 390"
+        width="800"
+        height="390"
         role="img"
-        aria-label="Facility spatial zone adjacency and active SIMOPS collision floorplan"
+        aria-label="Facility spatial zone adjacency schematic and active SIMOPS interlock blocks"
       >
-        {/* Adjacency connectors between physically adjacent bays */}
+        <defs>
+          {/* Diagonal hazard hatching used strictly on PROHIBITED bays (accessible non-color signal) */}
+          <pattern
+            id="sg-hazard-hatch"
+            width="10"
+            height="10"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <rect width="10" height="10" fill="var(--sg-danger-bg)" />
+            <line
+              x1="0"
+              y1="0"
+              x2="0"
+              y2="10"
+              stroke="var(--sg-danger-fg)"
+              strokeOpacity="0.22"
+              strokeWidth="3"
+            />
+          </pattern>
+        </defs>
+
+        {/* Outer facility containment perimeter */}
+        <rect
+          x="16"
+          y="14"
+          width="768"
+          height="362"
+          rx="3"
+          fill="none"
+          stroke="var(--sg-border-subtle)"
+          strokeWidth="1.2"
+          strokeDasharray="6 4"
+        />
+        <text
+          x="28"
+          y="30"
+          fontSize="10"
+          fontWeight="700"
+          fill="var(--sg-ink-muted)"
+          fontFamily="var(--sg-font-mono)"
+        >
+          SECTOR NORTH / 6-BAY PHYSICAL CONTAINMENT ENVELOPE
+        </text>
+
+        {/* Physical adjacency connectors and active interlock beams */}
         {adjacencies.map((edge) => {
           const from = zoneMap[edge.from];
           const to = zoneMap[edge.to];
@@ -48,44 +117,48 @@ export default function ZoneFloorplan({
           const isMitigate = conflict?.rule === 'MITIGATE';
 
           const strokeColor = isProhibit
-            ? '#c9372c'
+            ? 'var(--sg-danger-solid)'
             : isMitigate
-              ? '#cf9f02'
-              : '#c1c7d0';
-          const strokeWidth = isProhibit ? 4.5 : isMitigate ? 3.5 : 2;
+              ? 'var(--sg-warn-border)'
+              : 'var(--sg-border-subtle)';
+          const strokeWidth = isProhibit ? 5 : isMitigate ? 3.5 : 2;
           const midX = (c1.x + c2.x) / 2;
           const midY = (c1.y + c2.y) / 2;
 
           return (
             <g key={key}>
               <line
+                className="sg-interlock-line"
                 x1={c1.x}
-                y1={c1.y}
+                y1={c1.y + 8}
                 x2={c2.x}
-                y2={c2.y}
+                y2={c2.y + 8}
                 stroke={strokeColor}
                 strokeWidth={strokeWidth}
-                strokeDasharray={isProhibit ? 'none' : isMitigate ? '6 4' : '4 4'}
+                strokeDasharray={isProhibit ? 'none' : isMitigate ? '6 4' : '3 4'}
               />
               {conflict && (
-                <g transform={`translate(${midX}, ${midY})`}>
+                <g transform={`translate(${midX}, ${midY + 8})`}>
                   <rect
-                    x="-46"
-                    y="-11"
-                    width="92"
-                    height="22"
-                    rx="3"
-                    fill={isProhibit ? '#c9372c' : '#974f0c'}
+                    x="-54"
+                    y="-12"
+                    width="108"
+                    height="24"
+                    rx="2"
+                    fill={isProhibit ? 'var(--sg-danger-solid)' : 'var(--sg-warn-border)'}
                   />
                   <text
                     x="0"
                     y="4"
                     textAnchor="middle"
-                    fontSize="10"
-                    fontWeight="700"
-                    fill="#ffffff"
+                    fontSize="9.5"
+                    fontWeight="800"
+                    fontFamily="var(--sg-font-mono)"
+                    fill={isProhibit ? 'var(--sg-danger-solid-fg)' : '#ffffff'}
                   >
-                    {isProhibit ? 'SIMOPS BLOCK' : 'MITIGATE'}
+                    {isProhibit
+                      ? `BLOCK ${conflict.issueKeys.join(' x ')}`
+                      : `MITIGATE ${conflict.issueKeys.join(' x ')}`}
                   </text>
                 </g>
               )}
@@ -93,20 +166,23 @@ export default function ZoneFloorplan({
           );
         })}
 
-        {/* Facility Bays */}
-        {zones.map((zone) => {
+        {/* Industrial Bays */}
+        {zones.map((zone, idx) => {
           const zs = zoneStatus[zone.id] || {
             status: 'CLEAR',
             permitCount: 0,
             prohibitedCount: 0,
           };
-          const palette = STATUS_STYLE[zs.status] || STATUS_STYLE.CLEAR;
+          const meta = STATUS_META[zs.status] || STATUS_META.CLEAR;
           const isSelected = selectedZoneId === zone.id;
+          const shortTitle = zone.name.replace(/^Bay \d+:\s*/, '');
+          const bayNum = String(idx + 1).padStart(2, '0');
 
           return (
             <g
               key={zone.id}
-              transform={`translate(${zone.x}, ${zone.y})`}
+              className="sg-bay-group"
+              transform={`translate(${zone.x}, ${zone.y + 8})`}
               onClick={() => onSelectZone(isSelected ? null : zone.id)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
@@ -117,87 +193,119 @@ export default function ZoneFloorplan({
               tabIndex={0}
               role="button"
               aria-pressed={isSelected}
-              style={{ cursor: 'pointer' }}
+              aria-label={`${zone.name}, status ${meta.label}, ${zs.permitCount} active permits`}
             >
               <rect
+                className="sg-bay-rect"
                 x="0"
                 y="0"
                 width={zone.width}
                 height={zone.height}
-                rx="6"
-                fill={palette.fill}
-                stroke={isSelected ? '#0c66e4' : palette.stroke}
+                rx="3"
+                fill={meta.fill}
+                stroke={isSelected ? 'var(--sg-focus)' : meta.stroke}
                 strokeWidth={isSelected ? 3 : zs.status === 'PROHIBITED' ? 2.5 : 1.5}
               />
+
+              {/* Registration corner index */}
+              <rect
+                x="0"
+                y="0"
+                width="34"
+                height="24"
+                fill={zs.status === 'PROHIBITED' ? 'var(--sg-danger-solid)' : 'var(--sg-plate-alt)'}
+              />
               <text
-                x="12"
-                y="24"
-                fontSize="12"
-                fontWeight="700"
-                fill="#172b4d"
+                x="17"
+                y="16"
+                textAnchor="middle"
+                fontSize="11"
+                fontWeight="800"
+                fontFamily="var(--sg-font-mono)"
+                fill={
+                  zs.status === 'PROHIBITED' ? 'var(--sg-danger-solid-fg)' : 'var(--sg-ink)'
+                }
               >
-                {zone.id} · {zone.category}
+                {bayNum}
               </text>
+
               <text
-                x="12"
-                y="45"
-                fontSize="11.5"
-                fill="#44546f"
+                x="44"
+                y="16"
+                fontSize="11"
+                fontWeight="800"
+                fontFamily="var(--sg-font-mono)"
+                fill="var(--sg-ink)"
               >
-                {zone.name.replace(/^Bay \d+ — /, '')}
+                {zone.id} / {zone.category.toUpperCase()}
+              </text>
+
+              <line
+                x1="0"
+                y1="24"
+                x2={zone.width}
+                y2="24"
+                stroke="var(--sg-border-subtle)"
+                strokeWidth="1"
+              />
+
+              <text x="12" y="46" fontSize="13" fontWeight="700" fill="var(--sg-ink)">
+                {shortTitle}
               </text>
 
               <rect
                 x="12"
-                y="64"
-                width="92"
+                y="60"
+                width="96"
                 height="22"
-                rx="3"
-                fill="#ffffff"
-                stroke={palette.stroke}
+                rx="2"
+                fill={meta.badgeFill}
+                stroke={meta.stroke}
                 strokeWidth="1"
               />
               <text
-                x="58"
-                y="79"
+                x="60"
+                y="75"
                 textAnchor="middle"
-                fontSize="10.5"
-                fontWeight="700"
-                fill={palette.text}
+                fontSize="10"
+                fontWeight="800"
+                fontFamily="var(--sg-font-mono)"
+                fill={meta.badgeText}
               >
-                {palette.label}
+                {meta.label}
               </text>
 
               <text
                 x="12"
-                y="106"
+                y="104"
                 fontSize="11"
-                fill="#44546f"
+                fontFamily="var(--sg-font-mono)"
+                fill="var(--sg-ink-muted)"
               >
-                {zs.permitCount} active {zs.permitCount === 1 ? 'permit' : 'permits'}
-                {zs.prohibitedCount > 0 ? ` · ${zs.prohibitedCount} block` : ''}
+                {zs.permitCount} {zs.permitCount === 1 ? 'PERMIT' : 'PERMITS'}
+                {zs.prohibitedCount > 0 ? ` / ${zs.prohibitedCount} BLOCK` : ''}
               </text>
             </g>
           );
         })}
       </svg>
 
-      <div className="sg-legend">
+      <div className="sg-floorplan-legend">
         <span className="sg-legend-item">
-          <span className="sg-swatch" style={{ background: '#ffeceb', borderColor: '#ae2e24' }} />
-          Prohibited Collision (Approval Blocked)
+          <span className="sg-legend-swatch prohibit" />
+          Hatched: Prohibited SIMOPS Block
         </span>
         <span className="sg-legend-item">
-          <span className="sg-swatch" style={{ background: '#fff7d6', borderColor: '#974f0c' }} />
+          <span className="sg-legend-swatch mitigate" />
           Mitigation Advisory
         </span>
         <span className="sg-legend-item">
-          <span className="sg-swatch" style={{ background: '#f3f0ff', borderColor: '#5e4db2' }} />
-          Safety Officer Override
+          <span className="sg-legend-swatch override" />
+          Signed Safety Override
         </span>
         <span className="sg-legend-item">
-          <span className="sg-swatch" style={{ background: '#ffffff', borderColor: '#8590a2' }} />
-          Clear Bay (Click any bay to filter)
+          <span className="sg-legend-swatch clear" />
+          Clear Bay (Select any bay to filter schedule)
         </span>
       </div>
     </div>
