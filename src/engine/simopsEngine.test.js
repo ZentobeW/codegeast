@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   createDefaultSiteConfig,
   buildDemoPermitTemplates,
+  getPresetList,
   PERMIT_STATUS,
   RULES,
   matrixPairKey,
@@ -211,4 +212,45 @@ test('evaluateSite computes complete demo posture and reflects live matrix edits
   const relaxedResult = evaluateSite(demoPermits, config);
   assert.equal(relaxedResult.summary.prohibitedPairs, 1);
   assert.equal(relaxedResult.summary.blockedPermits, 2);
+});
+
+test('all 4 specialized industry presets construct valid 6-bay configs', () => {
+  const presets = getPresetList();
+  assert.equal(presets.length, 4);
+  for (const p of presets) {
+    const cfg = createDefaultSiteConfig('OPS', p.id);
+    assert.equal(cfg.zones.length, 6);
+    assert.equal(cfg.hazards.length, 6);
+    assert.ok(cfg.adjacencies.length >= 6);
+    assert.ok(cfg.envelopeLabel.length > 5);
+  }
+});
+
+test('toggling a physical adjacency wall dynamically clears or triggers cross-bay blocks', () => {
+  const config = createDefaultSiteConfig('OPS', 'HYPERSCALE_DATACENTER');
+  const permits = [
+    {
+      issueKey: 'OPS-1',
+      zoneId: 'BAY-1',
+      hazardClass: 'FLAMMABLE_VENT',
+      startTime: '2026-12-04T13:00:00.000Z',
+      endTime: '2026-12-04T16:00:00.000Z',
+    },
+    {
+      issueKey: 'OPS-2',
+      zoneId: 'BAY-2',
+      hazardClass: 'HOT_WORK',
+      startTime: '2026-12-04T14:00:00.000Z',
+      endTime: '2026-12-04T16:30:00.000Z',
+    },
+  ];
+
+  // Adjacent by default -> PROHIBITED
+  assert.equal(evaluatePermit(permits[1], permits, config).status, PERMIT_STATUS.PROHIBITED);
+
+  // Remove physical wall between BAY-1 and BAY-2 -> CLEAR
+  config.adjacencies = config.adjacencies.filter(
+    (e) => !((e.from === 'BAY-1' && e.to === 'BAY-2') || (e.from === 'BAY-2' && e.to === 'BAY-1'))
+  );
+  assert.equal(evaluatePermit(permits[1], permits, config).status, PERMIT_STATUS.CLEAR);
 });

@@ -43,6 +43,7 @@ export default function ZoneFloorplan({
   adjacencies = [],
   zoneStatus = {},
   edgeConflicts = [],
+  envelopeLabel = 'SECTOR NORTH / 6-BAY PHYSICAL CONTAINMENT ENVELOPE',
   selectedZoneId = null,
   onSelectZone,
 }) {
@@ -101,7 +102,7 @@ export default function ZoneFloorplan({
           fill="var(--sg-ink-muted)"
           fontFamily="var(--sg-font-mono)"
         >
-          SECTOR NORTH / 6-BAY PHYSICAL CONTAINMENT ENVELOPE
+          {envelopeLabel}
         </text>
 
         {/* Physical adjacency connectors (drawn underneath bay plates) */}

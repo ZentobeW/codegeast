@@ -1,9 +1,12 @@
 import {
   buildDemoPermitTemplates,
+  createDefaultSiteConfig,
+  INDUSTRY_PRESETS,
   matrixPairKey,
   RULES,
 } from '../engine/constants.js';
 import {
+  evaluatePermit,
   evaluateSite,
   findEarliestSafeWindow,
 } from '../engine/simopsEngine.js';
@@ -363,4 +366,166 @@ export async function resetDemoScenarioAndRecalculate(projectKey) {
 
   state.auditLog = await getAuditLog(projectKey);
   return { state, resetKeys: recentSeeded.map((p) => p.issueKey) };
+}
+
+/**
+ * Switches facility topology preset (Cleanroom, Data Center, Refinery, Biotech Lab)
+ * while preserving canonical bay/hazard IDs and recalculating all active workflow gates.
+ */
+export async function applySitePresetAndRecalculate(projectKey, presetId) {
+  if (!INDUSTRY_PRESETS[presetId]) {
+    throw new Error(`Unknown industry preset: ${presetId}`);
+  }
+  const actor = await getCurrentUserDisplayName();
+  const nextConfig = createDefaultSiteConfig(projectKey, presetId);
+  await saveSiteConfig(projectKey, nextConfig);
+
+  const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  await appendAuditLog(projectKey, {
+    action: 'SITE_PRESET_APPLIED',
+    issueKey: null,
+    actor,
+    status: 'CLEAR',
+    detail: `Switched site topology to ${nextConfig.industry}: ${nextConfig.siteName}.`,
+  });
+  state.auditLog = await getAuditLog(projectKey);
+  return state;
+}
+
+/**
+ * Updates a facility bay name, category, or site display title.
+ */
+export async function updateZoneDetailsAndRecalculate(projectKey, { zoneId, name, category, siteName }) {
+  const actor = await getCurrentUserDisplayName();
+  const config = await getSiteConfig(projectKey);
+
+  if (siteName && siteName.trim()) {
+    config.siteName = siteName.trim();
+  }
+
+  if (zoneId) {
+    config.zones = (config.zones || []).map((z) =>
+      z.id === zoneId
+        ? {
+            ...z,
+            name: name && name.trim() ? name.trim() : z.name,
+            category: category && category.trim() ? category.trim() : z.category,
+          }
+        : z
+    );
+  }
+
+  await saveSiteConfig(projectKey, config);
+  const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  await appendAuditLog(projectKey, {
+    action: 'ZONE_UPDATED',
+    issueKey: null,
+    actor,
+    status: 'CLEAR',
+    detail: zoneId
+      ? `Updated ${zoneId} label to "${name}" (${category}).`
+      : `Updated site name to "${config.siteName}".`,
+  });
+  state.auditLog = await getAuditLog(projectKey);
+  return state;
+}
+
+/**
+ * Adds, updates, or removes a physical adjacency barrier between two bays and
+ * immediately recalculates all cross-bay collisions and Jira workflow gates.
+ */
+export async function toggleAdjacencyEdgeAndRecalculate(projectKey, { from, to, barrier, enabled }) {
+  if (!from || !to || from === to) {
+    throw new Error('Select two distinct bays to configure a shared physical barrier.');
+  }
+  const actor = await getCurrentUserDisplayName();
+  const config = await getSiteConfig(projectKey);
+  const existingIdx = (config.adjacencies || []).findIndex(
+    (e) => (e.from === from && e.to === to) || (e.from === to && e.to === from)
+  );
+
+  let detail = '';
+  if (enabled === false || (enabled === undefined && existingIdx >= 0)) {
+    if (existingIdx >= 0) {
+      config.adjacencies.splice(existingIdx, 1);
+    }
+    detail = `Isolated ${from} from ${to} (removed shared physical adjacency barrier).`;
+  } else {
+    const cleanBarrier =
+      (barrier && barrier.trim()) || `Shared physical partition (${from} / ${to})`;
+    if (existingIdx >= 0) {
+      config.adjacencies[existingIdx] = { from, to, barrier: cleanBarrier };
+      detail = `Updated barrier between ${from} and ${to}: "${cleanBarrier}".`;
+    } else {
+      config.adjacencies.push({ from, to, barrier: cleanBarrier });
+      detail = `Linked ${from} and ${to} via physical adjacency barrier: "${cleanBarrier}".`;
+    }
+  }
+
+  await saveSiteConfig(projectKey, config);
+  const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  await appendAuditLog(projectKey, {
+    action: 'TOPOLOGY_UPDATED',
+    issueKey: null,
+    actor,
+    status: state.summary.prohibitedPairs > 0 ? 'PROHIBITED' : 'CLEAR',
+    detail,
+  });
+  state.auditLog = await getAuditLog(projectKey);
+  return state;
+}
+
+/**
+ * Deterministic read-only What-If pre-check for a proposed permit before creating a Jira issue.
+ */
+export async function runWhatIfPreCheck(projectKey, { zoneId, hazardClass, startTime, endTime }) {
+  if (!zoneId || !hazardClass || !startTime || !endTime) {
+    throw new Error('Zone, hazard class, start time, and end time are required.');
+  }
+  const durationMinutes = Math.round((Date.parse(endTime) - Date.parse(startTime)) / 60000);
+  if (Number.isNaN(durationMinutes) || durationMinutes <= 0) {
+    throw new Error('Planned end time must be after planned start time.');
+  }
+
+  const state = await getEvaluatedProjectState(projectKey, { syncProperties: false });
+  const proposed = {
+    issueKey: 'PROPOSED',
+    zoneId,
+    hazardClass,
+    startTime,
+    endTime,
+  };
+  const evaluation = evaluatePermit(proposed, state.permits, state.config);
+
+  let safeSlot = null;
+  if (evaluation.status !== 'CLEAR') {
+    const clearSearch = findEarliestSafeWindow({
+      zoneId,
+      hazardClass,
+      durationMinutes,
+      earliestStart: startTime,
+      allPermits: state.permits,
+      siteConfig: state.config,
+      avoidMitigate: true,
+    });
+    safeSlot = clearSearch.earliestSlot;
+    if (!safeSlot) {
+      const fallback = findEarliestSafeWindow({
+        zoneId,
+        hazardClass,
+        durationMinutes,
+        earliestStart: startTime,
+        allPermits: state.permits,
+        siteConfig: state.config,
+        avoidMitigate: false,
+      });
+      safeSlot = fallback.earliestSlot;
+    }
+  }
+
+  return {
+    proposed,
+    evaluation,
+    safeSlot,
+  };
 }

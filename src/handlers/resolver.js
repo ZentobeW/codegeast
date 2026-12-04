@@ -11,6 +11,10 @@ import {
   revokeOverrideAndRecalculate,
   seedDemoScenarioAndRecalculate,
   resetDemoScenarioAndRecalculate,
+  applySitePresetAndRecalculate,
+  updateZoneDetailsAndRecalculate,
+  toggleAdjacencyEdgeAndRecalculate,
+  runWhatIfPreCheck,
 } from '../services/evaluationService.js';
 
 const Resolver = ResolverPkg?.default || ResolverPkg;
@@ -129,6 +133,26 @@ resolver.define('resetDemoScenario', async ({ payload, context }) => {
 resolver.define('recalculateAll', async ({ payload, context }) => {
   const projectKey = resolveProjectKey(payload, context);
   return getEvaluatedProjectState(projectKey, { syncProperties: true });
+});
+
+resolver.define('applySitePreset', async ({ payload, context }) => {
+  const projectKey = resolveProjectKey(payload, context);
+  return applySitePresetAndRecalculate(projectKey, payload.presetId);
+});
+
+resolver.define('updateZoneDetails', async ({ payload, context }) => {
+  const projectKey = resolveProjectKey(payload, context);
+  return updateZoneDetailsAndRecalculate(projectKey, payload);
+});
+
+resolver.define('toggleAdjacencyEdge', async ({ payload, context }) => {
+  const projectKey = resolveProjectKey(payload, context);
+  return toggleAdjacencyEdgeAndRecalculate(projectKey, payload);
+});
+
+resolver.define('runWhatIfCheck', async ({ payload, context }) => {
+  const projectKey = resolveProjectKey(payload, context);
+  return runWhatIfPreCheck(projectKey, payload);
 });
 
 export const resolverHandler = resolver.getDefinitions();

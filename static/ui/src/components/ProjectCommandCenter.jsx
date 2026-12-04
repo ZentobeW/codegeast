@@ -3,7 +3,10 @@ import { callBackend, openJiraIssue } from '../api/bridge.js';
 import ZoneFloorplan from './ZoneFloorplan.jsx';
 import PermitTimeline from './PermitTimeline.jsx';
 import SimopsMatrix from './SimopsMatrix.jsx';
+import SiteTopologyEditor from './SiteTopologyEditor.jsx';
 import OverrideDialog from './OverrideDialog.jsx';
+import WhatIfDialog from './WhatIfDialog.jsx';
+import { exportShiftBrief } from '../utils/exportBrief.js';
 
 function formatWindow(startIso, endIso) {
   if (!startIso || !endIso) return 'Unscheduled';
@@ -23,6 +26,7 @@ export default function ProjectCommandCenter({
   const [activeTab, setActiveTab] = useState('schedule');
   const [selectedZoneId, setSelectedZoneId] = useState(null);
   const [overrideTarget, setOverrideTarget] = useState(null);
+  const [whatIfOpen, setWhatIfOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -159,6 +163,27 @@ export default function ProjectCommandCenter({
               type="button"
               className="sg-btn sg-btn-sm"
               disabled={busy}
+              onClick={() => setWhatIfOpen(true)}
+            >
+              What-If Pre-Check
+            </button>
+            <button
+              type="button"
+              className="sg-btn sg-btn-sm"
+              disabled={busy}
+              onClick={async () => {
+                const res = await exportShiftBrief(data);
+                setNotice(
+                  `Exported ${res.fileName}${res.copied ? ' and copied Markdown brief to clipboard.' : '.'}`
+                );
+              }}
+            >
+              Export Shift Brief
+            </button>
+            <button
+              type="button"
+              className="sg-btn sg-btn-sm"
+              disabled={busy}
               onClick={() =>
                 runAction('Recalculated facility bays and synchronized Jira workflow gates.', () =>
                   callBackend('recalculateAll', { projectKey })
@@ -207,6 +232,32 @@ export default function ProjectCommandCenter({
         </div>
       )}
 
+      <details className="sg-quickstart">
+        <summary>
+          Setup & Judge Quick-Start: Wire Jira Workflow Validator, Rovo Agent & MCP (3 Steps)
+        </summary>
+        <ol className="sg-quickstart-steps">
+          <li>
+            <strong>Seed or Reset Permits:</strong> Click{' '}
+            <em>{data.permits.length > 0 ? 'Reset Demo Windows' : 'Seed 6 Industrial Permits'}</em>{' '}
+            above to create live cross-bay collisions (Bay 1 x Bay 2 and Bay 5 x Bay 6).
+          </li>
+          <li>
+            <strong>Activate Hard Workflow Blocking:</strong> In Jira Space Settings, open{' '}
+            <strong>Workflows</strong>, edit the incoming transition into{' '}
+            <strong>In Progress</strong>, click <strong>Add Rule</strong>, select{' '}
+            <strong>SIMOPS Guard Approval Gate</strong>, and click <strong>Update workflow</strong>.
+            Dragging a blocked permit on your Kanban board will now be rejected natively by Jira.
+          </li>
+          <li>
+            <strong>Try Rovo & MCP:</strong> Open <strong>Ask Rovo</strong>, select{' '}
+            <strong>SIMOPS Schedule Coordinator</strong>, and ask it to check overlaps or find an
+            open 2-hour window in Bay 2. Switch facility profiles anytime under{' '}
+            <strong>06 / Site Topology</strong>.
+          </li>
+        </ol>
+      </details>
+
       {/* Asymmetric Control-Room Split: Focal Floorplan + Overlap Timeline Left, Interlock Resolution Rail Right */}
       <div className="sg-hero-split">
         <section className="sg-plate" aria-label="Facility spatial mimic panel">
@@ -232,6 +283,7 @@ export default function ProjectCommandCenter({
               adjacencies={data.config.adjacencies}
               zoneStatus={data.zoneStatus}
               edgeConflicts={data.edgeConflicts}
+              envelopeLabel={data.config.envelopeLabel}
               selectedZoneId={selectedZoneId}
               onSelectZone={setSelectedZoneId}
             />
@@ -401,6 +453,15 @@ export default function ProjectCommandCenter({
           onClick={() => setActiveTab('audit')}
         >
           05 / Immutable Audit Ledger ({data.auditLog.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          className="sg-tab"
+          aria-selected={activeTab === 'topology'}
+          onClick={() => setActiveTab('topology')}
+        >
+          06 / Site Topology ({data.config.adjacencies.length} Walls)
         </button>
       </nav>
 
@@ -657,6 +718,31 @@ export default function ProjectCommandCenter({
         </section>
       )}
 
+      {activeTab === 'topology' && (
+        <SiteTopologyEditor
+          config={data.config}
+          busy={busy}
+          onApplyPreset={(presetId) =>
+            runAction(`Switched site topology preset and recalculated all workflow gates.`, () =>
+              callBackend('applySitePreset', { projectKey, presetId })
+            )
+          }
+          onUpdateZone={(payload) =>
+            runAction(`Saved facility and bay labels.`, () =>
+              callBackend('updateZoneDetails', { projectKey, ...payload })
+            )
+          }
+          onToggleAdjacency={(payload) =>
+            runAction(
+              payload.enabled === false
+                ? `Isolated ${payload.from} from ${payload.to} and recalculated all permits.`
+                : `Updated physical adjacency between ${payload.from} and ${payload.to}.`,
+              () => callBackend('toggleAdjacencyEdge', { projectKey, ...payload })
+            )
+          }
+        />
+      )}
+
       <OverrideDialog
         open={Boolean(overrideTarget)}
         permit={overrideTarget}
@@ -669,6 +755,13 @@ export default function ProjectCommandCenter({
           );
           setOverrideTarget(null);
         }}
+      />
+
+      <WhatIfDialog
+        open={whatIfOpen}
+        projectKey={projectKey}
+        config={data.config}
+        onClose={() => setWhatIfOpen(false)}
       />
     </main>
   );

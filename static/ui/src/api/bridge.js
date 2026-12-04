@@ -4,6 +4,7 @@ import {
   matrixPairKey,
 } from '../../../../src/engine/constants.js';
 import {
+  evaluatePermit,
   evaluateSite,
   findEarliestSafeWindow,
 } from '../../../../src/engine/simopsEngine.js';
@@ -325,6 +326,129 @@ export async function callBackend(fnName, payload = {}) {
         state: computeLocalDashboard(),
         createdKeys: Object.keys(localState.permits),
       };
+    }
+
+    case 'applySitePreset': {
+      localState.config = createDefaultSiteConfig(localState.projectKey, payload.presetId);
+      localState.auditLog.unshift({
+        id: `aud-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        action: 'SITE_PRESET_APPLIED',
+        issueKey: null,
+        actor: 'Safety Engineer (Preview)',
+        status: 'CLEAR',
+        detail: `Switched site topology to ${localState.config.industry}: ${localState.config.siteName}.`,
+      });
+      return computeLocalDashboard();
+    }
+
+    case 'updateZoneDetails': {
+      if (payload.siteName && payload.siteName.trim()) {
+        localState.config = { ...localState.config, siteName: payload.siteName.trim() };
+      }
+      if (payload.zoneId) {
+        localState.config = {
+          ...localState.config,
+          zones: localState.config.zones.map((z) =>
+            z.id === payload.zoneId
+              ? {
+                  ...z,
+                  name: payload.name?.trim() || z.name,
+                  category: payload.category?.trim() || z.category,
+                }
+              : z
+          ),
+        };
+      }
+      localState.auditLog.unshift({
+        id: `aud-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        action: 'ZONE_UPDATED',
+        issueKey: null,
+        actor: 'Safety Engineer (Preview)',
+        status: 'CLEAR',
+        detail: payload.zoneId
+          ? `Updated ${payload.zoneId} to "${payload.name}" (${payload.category}).`
+          : `Updated site name to "${localState.config.siteName}".`,
+      });
+      return computeLocalDashboard();
+    }
+
+    case 'toggleAdjacencyEdge': {
+      const { from, to, barrier, enabled } = payload;
+      const nextAdj = [...localState.config.adjacencies];
+      const idx = nextAdj.findIndex(
+        (e) => (e.from === from && e.to === to) || (e.from === to && e.to === from)
+      );
+      let detail = '';
+      if (enabled === false || (enabled === undefined && idx >= 0)) {
+        if (idx >= 0) nextAdj.splice(idx, 1);
+        detail = `Isolated ${from} from ${to} (removed shared physical adjacency barrier).`;
+      } else {
+        const cleanBarrier = (barrier && barrier.trim()) || `Shared partition (${from} / ${to})`;
+        if (idx >= 0) {
+          nextAdj[idx] = { from, to, barrier: cleanBarrier };
+        } else {
+          nextAdj.push({ from, to, barrier: cleanBarrier });
+        }
+        detail = `Linked ${from} and ${to} via barrier: "${cleanBarrier}".`;
+      }
+      localState.config = { ...localState.config, adjacencies: nextAdj };
+      const dash = computeLocalDashboard();
+      localState.auditLog.unshift({
+        id: `aud-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        action: 'TOPOLOGY_UPDATED',
+        issueKey: null,
+        actor: 'Safety Engineer (Preview)',
+        status: dash.summary.prohibitedPairs > 0 ? 'PROHIBITED' : 'CLEAR',
+        detail,
+      });
+      return computeLocalDashboard();
+    }
+
+    case 'runWhatIfCheck': {
+      const dash = computeLocalDashboard();
+      const durationMinutes = Math.round(
+        (Date.parse(payload.endTime) - Date.parse(payload.startTime)) / 60000
+      );
+      if (Number.isNaN(durationMinutes) || durationMinutes <= 0) {
+        throw new Error('Planned end time must be after planned start time.');
+      }
+      const proposed = {
+        issueKey: 'PROPOSED',
+        zoneId: payload.zoneId,
+        hazardClass: payload.hazardClass,
+        startTime: payload.startTime,
+        endTime: payload.endTime,
+      };
+      const evaluation = evaluatePermit(proposed, dash.permits, dash.config);
+      let safeSlot = null;
+      if (evaluation.status !== 'CLEAR') {
+        const res = findEarliestSafeWindow({
+          zoneId: payload.zoneId,
+          hazardClass: payload.hazardClass,
+          durationMinutes,
+          earliestStart: payload.startTime,
+          allPermits: dash.permits,
+          siteConfig: dash.config,
+          avoidMitigate: true,
+        });
+        safeSlot = res.earliestSlot;
+        if (!safeSlot) {
+          const fallback = findEarliestSafeWindow({
+            zoneId: payload.zoneId,
+            hazardClass: payload.hazardClass,
+            durationMinutes,
+            earliestStart: payload.startTime,
+            allPermits: dash.permits,
+            siteConfig: dash.config,
+            avoidMitigate: false,
+          });
+          safeSlot = fallback.earliestSlot;
+        }
+      }
+      return { proposed, evaluation, safeSlot };
     }
 
     default:

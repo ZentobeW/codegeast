@@ -933,6 +933,65 @@ textarea:disabled {
   font-size: 0.86rem;
 }
 
+/* Collapsible Judge / Admin Quick-Start Bar */
+.sg-quickstart {
+  margin-bottom: 18px;
+  border: 1px solid var(--sg-border);
+  border-radius: 3px;
+  background: var(--sg-plate);
+  padding: 10px 14px;
+}
+
+.sg-quickstart summary {
+  font-family: var(--sg-font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--sg-ink);
+  list-style-position: inside;
+}
+
+.sg-quickstart-steps {
+  margin: 10px 0 4px;
+  padding-left: 20px;
+  font-size: 0.84rem;
+  color: var(--sg-ink-muted);
+}
+
+.sg-quickstart-steps li {
+  margin-bottom: 6px;
+}
+
+.sg-quickstart-steps strong {
+  color: var(--sg-ink);
+}
+
+/* Specialized Industry Preset Cards */
+.sg-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.sg-preset-card {
+  text-align: left;
+  padding: 12px 14px;
+  border: 1.5px solid var(--sg-border);
+  border-radius: 3px;
+  background: var(--sg-canvas);
+  color: var(--sg-ink);
+  font-family: inherit;
+}
+
+.sg-preset-card:hover:not(:disabled) {
+  background: var(--sg-plate-alt);
+}
+
+.sg-preset-card.active {
+  border-color: var(--sg-frame);
+  border-width: 2px;
+  background: var(--sg-plate);
+}
+
 /* Purposeful motion (MOTION 2, respects prefers-reduced-motion) */
 @media (prefers-reduced-motion: no-preference) {
   .sg-btn,
