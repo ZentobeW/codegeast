@@ -122,6 +122,68 @@ export async function postEvidenceComment(issueKey, title, lines, useApp = false
   }
 }
 
+/**
+ * Transitions a Jira issue back to a "To Do / Backlog" (statusCategory.key === 'new')
+ * column when a newly introduced SIMOPS collision triggers an Emergency Stop-Work Hold
+ * or when Demo Windows are reset. Works across any Jira workflow without hardcoded status names.
+ */
+export async function transitionIssueToHold(issueKey, useApp = false) {
+  const client = getJiraClient(useApp);
+  try {
+    const meta = await getIssueSummaryAndStatus(issueKey, useApp);
+    if (!meta) return { transitioned: false, reason: 'Issue not found' };
+    if (meta.statusCategoryKey === 'new') {
+      return { transitioned: false, alreadyInHold: true, status: meta.jiraStatus };
+    }
+
+    const transRes = await client.requestJira(
+      route`/rest/api/3/issue/${issueKey}/transitions`,
+      { headers: { Accept: 'application/json' } }
+    );
+    if (!transRes.ok) {
+      return { transitioned: false, reason: `HTTP ${transRes.status}` };
+    }
+    const data = await transRes.json();
+    const transitions = data.transitions || [];
+
+    const holdTransition =
+      transitions.find(
+        (t) =>
+          t.to?.statusCategory?.key === 'new' &&
+          /backlog|to do|open|hold|pending/i.test(t.to?.name || t.name || '')
+      ) || transitions.find((t) => t.to?.statusCategory?.key === 'new');
+
+    if (!holdTransition) {
+      return { transitioned: false, reason: 'No transition to To Do/Backlog status available' };
+    }
+
+    const execRes = await client.requestJira(
+      route`/rest/api/3/issue/${issueKey}/transitions`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ transition: { id: holdTransition.id } }),
+      }
+    );
+
+    if (!execRes.ok) {
+      return { transitioned: false, reason: `Transition failed HTTP ${execRes.status}` };
+    }
+
+    return {
+      transitioned: true,
+      fromStatus: meta.jiraStatus,
+      toStatus: holdTransition.to?.name || holdTransition.name,
+    };
+  } catch (err) {
+    console.error(`Failed transitioning ${issueKey} to hold:`, err);
+    return { transitioned: false, reason: err.message };
+  }
+}
+
 async function resolveDefaultIssueTypeId(projectKey) {
   const res = await api.asUser().requestJira(route`/rest/api/3/project/${projectKey}`, {
     headers: { Accept: 'application/json' },

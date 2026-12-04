@@ -28,10 +28,14 @@ import {
   getIssueSummaryAndStatus,
   syncSimopsIssueProperty,
   postEvidenceComment,
+  transitionIssueToHold,
   createDemoJiraIssues,
 } from './jiraService.js';
 
-export async function getEvaluatedProjectState(projectKey, { syncProperties = false } = {}) {
+export async function getEvaluatedProjectState(
+  projectKey,
+  { syncProperties = false, enforceAutoHold = false, actor = 'SIMOPS Guard' } = {}
+) {
   const [config, permitsMap, overridesMap, auditLog] = await Promise.all([
     getSiteConfig(projectKey),
     getPermitsMap(projectKey),
@@ -52,11 +56,57 @@ export async function getEvaluatedProjectState(projectKey, { syncProperties = fa
     }
   }
 
+  // Emergency Stop-Work Auto-Hold: if a permit is PROHIBITED while already In Progress
+  // on the Jira board, pull it back to Backlog/To Do and post an evidence comment.
+  const heldIssues = [];
+  if (enforceAutoHold) {
+    const blockedPermits = siteEvaluation.permits.filter((p) => p.evaluation.isBlocked);
+    for (const permit of blockedPermits) {
+      const liveMeta = await getIssueSummaryAndStatus(permit.issueKey, false);
+      if (liveMeta && liveMeta.statusCategoryKey === 'indeterminate') {
+        const move = await transitionIssueToHold(permit.issueKey, false);
+        if (move.transitioned) {
+          permitsMap[permit.issueKey] = {
+            ...permitsMap[permit.issueKey],
+            jiraStatus: move.toStatus,
+          };
+          permit.jiraStatus = move.toStatus;
+          heldIssues.push({
+            issueKey: permit.issueKey,
+            fromStatus: move.fromStatus,
+            toStatus: move.toStatus,
+          });
+          await postEvidenceComment(
+            permit.issueKey,
+            'SIMOPS Guard: Automatic Stop-Work Hold Triggered',
+            [
+              `Moved automatically from "${move.fromStatus}" back to "${move.toStatus}" because an active PROHIBITED SIMOPS collision was detected.`,
+              `Reason: ${permit.evaluation.blockReason}`,
+              `Triggered by: ${actor}`,
+            ],
+            false
+          );
+          await appendAuditLog(projectKey, {
+            action: 'AUTO_STOP_WORK_HOLD',
+            issueKey: permit.issueKey,
+            actor,
+            status: 'PROHIBITED',
+            detail: `Pulled ${permit.issueKey} out of "${move.fromStatus}" to "${move.toStatus}" due to active PROHIBITED collision.`,
+          });
+        }
+      }
+    }
+    if (heldIssues.length > 0) {
+      await savePermitsMap(projectKey, permitsMap);
+    }
+  }
+
   return {
     projectKey,
     config,
     ...siteEvaluation,
-    auditLog,
+    heldIssues,
+    auditLog: heldIssues.length > 0 ? await getAuditLog(projectKey) : auditLog,
   };
 }
 
@@ -78,7 +128,11 @@ export async function savePermitAndRecalculate(projectKey, permitInput) {
   };
 
   await upsertPermitRecord(projectKey, permit);
-  const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  const state = await getEvaluatedProjectState(projectKey, {
+    syncProperties: true,
+    enforceAutoHold: true,
+    actor,
+  });
 
   const evaluated = state.permits.find((p) => p.issueKey === permit.issueKey);
   await appendAuditLog(projectKey, {
@@ -129,7 +183,11 @@ export async function updateMatrixRuleAndRecalculate(projectKey, { hazardA, haza
   };
 
   await saveSiteConfig(projectKey, config);
-  const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  const state = await getEvaluatedProjectState(projectKey, {
+    syncProperties: true,
+    enforceAutoHold: true,
+    actor,
+  });
 
   await appendAuditLog(projectKey, {
     action: 'MATRIX_UPDATED',
@@ -275,7 +333,11 @@ export async function recordOverrideAndRecalculate(
 export async function revokeOverrideAndRecalculate(projectKey, issueKey) {
   const actor = await getCurrentUserDisplayName();
   await removeOverrideRecord(projectKey, issueKey);
-  const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  const state = await getEvaluatedProjectState(projectKey, {
+    syncProperties: true,
+    enforceAutoHold: true,
+    actor,
+  });
 
   await appendAuditLog(projectKey, {
     action: 'SAFETY_OVERRIDE_REVOKED',
@@ -336,10 +398,18 @@ export async function resetDemoScenarioAndRecalculate(projectKey) {
   const templates = buildDemoPermitTemplates(new Date());
   const recentSeeded = seededEntries.slice(-templates.length);
   const nextPermitsMap = {};
+  const movedBackKeys = [];
 
   for (let i = 0; i < recentSeeded.length; i += 1) {
     const existing = recentSeeded[i];
     const tpl = templates[i % templates.length];
+
+    // Pull any previously In Progress / Done demo ticket back to Backlog / To Do
+    const holdMove = await transitionIssueToHold(existing.issueKey, false);
+    if (holdMove.transitioned) {
+      movedBackKeys.push(`${existing.issueKey} (${holdMove.fromStatus} -> ${holdMove.toStatus})`);
+    }
+
     nextPermitsMap[existing.issueKey] = {
       ...existing,
       zoneId: tpl.zoneId,
@@ -347,6 +417,7 @@ export async function resetDemoScenarioAndRecalculate(projectKey) {
       startTime: tpl.startTime,
       endTime: tpl.endTime,
       contractor: tpl.contractor,
+      jiraStatus: holdMove.toStatus || existing.jiraStatus || 'Backlog',
       cancelled: false,
       updatedAt: new Date().toISOString(),
     };
@@ -361,11 +432,11 @@ export async function resetDemoScenarioAndRecalculate(projectKey) {
     issueKey: null,
     actor,
     status: 'PROHIBITED',
-    detail: `Reset ${recentSeeded.length} existing permits (${recentSeeded.map((p) => p.issueKey).join(', ')}) to initial colliding demo windows without duplicating Jira issues.`,
+    detail: `Reset ${recentSeeded.length} permits (${recentSeeded.map((p) => p.issueKey).join(', ')}) to initial colliding windows.${movedBackKeys.length ? ` Returned to hold: ${movedBackKeys.join(', ')}.` : ''}`,
   });
 
   state.auditLog = await getAuditLog(projectKey);
-  return { state, resetKeys: recentSeeded.map((p) => p.issueKey) };
+  return { state, resetKeys: recentSeeded.map((p) => p.issueKey), movedBackKeys };
 }
 
 /**
@@ -416,7 +487,11 @@ export async function updateZoneDetailsAndRecalculate(projectKey, { zoneId, name
   }
 
   await saveSiteConfig(projectKey, config);
-  const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  const state = await getEvaluatedProjectState(projectKey, {
+    syncProperties: true,
+    enforceAutoHold: true,
+    actor,
+  });
   await appendAuditLog(projectKey, {
     action: 'ZONE_UPDATED',
     issueKey: null,
@@ -463,7 +538,11 @@ export async function toggleAdjacencyEdgeAndRecalculate(projectKey, { from, to, 
   }
 
   await saveSiteConfig(projectKey, config);
-  const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  const state = await getEvaluatedProjectState(projectKey, {
+    syncProperties: true,
+    enforceAutoHold: true,
+    actor,
+  });
   await appendAuditLog(projectKey, {
     action: 'TOPOLOGY_UPDATED',
     issueKey: null,

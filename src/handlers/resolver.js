@@ -132,7 +132,7 @@ resolver.define('resetDemoScenario', async ({ payload, context }) => {
 
 resolver.define('recalculateAll', async ({ payload, context }) => {
   const projectKey = resolveProjectKey(payload, context);
-  return getEvaluatedProjectState(projectKey, { syncProperties: true });
+  return getEvaluatedProjectState(projectKey, { syncProperties: true, enforceAutoHold: true });
 });
 
 resolver.define('applySitePreset', async ({ payload, context }) => {
