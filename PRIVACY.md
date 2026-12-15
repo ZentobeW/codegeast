@@ -26,7 +26,7 @@ SIMOPS Guard stores operational metadata strictly inside Atlassian-managed **For
 SIMOPS Guard requests the minimum scopes required to operate:
 
 - `storage:app` — Persist project topology, schedules, overrides, and audit logs in Forge KVS.
-- `read:jira-work` — Read Jira issue metadata and workflow transitions.
+- `read:jira-work` — Read Jira issue metadata and workflow transitions, and check the current user's project permissions: viewing SIMOPS data requires `BROWSE_PROJECTS`, changing it requires `EDIT_ISSUES`.
 - `write:jira-work` — Synchronize `simops_guard` Jira Entity Properties for the workflow validator, post ADF Evidence Card comments, seed demo tickets, and execute Emergency Stop-Work Hold rollbacks.
 - `read:jira-user` — Record the verified Jira user display name (`asUser()`) on audit entries and override signatures.
 

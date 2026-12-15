@@ -19,4 +19,5 @@ Use this skill whenever a team member asks about Simultaneous Operations (SIMOPS
    - Configured site matrix rule (`PROHIBIT` or `MITIGATE`)
    - Exact overlapping UTC window in minutes
    - Earliest non-overlapping slot for human scheduling.
-6. **Human-in-the-loop decisions.** All work approvals and overrides are recorded exclusively by authorized human reviewers in Jira.
+6. **Never turn an error into a clearance.** If a tool returns `error`, report it and correct the input (it lists valid IDs) before saying anything about safety.
+7. **Human-in-the-loop decisions.** All work approvals and overrides are recorded exclusively by authorized human reviewers in Jira.

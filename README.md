@@ -54,7 +54,7 @@ Different teams, different tickets, different bays — yet they share an exhaust
 │   ├── engine/
 │   │   ├── constants.js                  # 4 industry presets, 6-bay adjacency graph, 6 hazard classes, 6x6 SIMOPS matrix, demo seeder templates
 │   │   ├── simopsEngine.js               # Pure deterministic interval-overlap, spatial adjacency, fingerprint override, and safe-slot engine
-│   │   └── simopsEngine.test.js          # Node built-in unit test suite (9/9 passing)
+│   │   └── simopsEngine.test.js          # Engine unit tests
 │   ├── services/
 │   │   ├── storageService.js             # @forge/kvs persistence (config, permits, overrides, audit ledger)
 │   │   ├── jiraService.js                # Jira REST API v3 (Entity Property sync, ADF comments, Auto-Hold transitions, Demo Issue creation)
@@ -63,6 +63,7 @@ Different teams, different tickets, different bays — yet they share an exhaust
 │       ├── resolver.js                   # @forge/resolver endpoints for Custom UI
 │       ├── triggerHandler.js             # avi:jira:updated:issue / deleted auto-recalculation trigger
 │       └── rovoActions.js                # Rovo Agent, Skill & MCP deterministic GET actions
+├── test/                                 # Service, permission, and agent-tool tests with in-memory @forge/* doubles
 ├── static/ui/                            # React 19 + Vite Custom UI (Swiss Industrial Control Plate, builds to static/ui/build)
 ├── DEVPOST_SUBMISSION.md                 # Codegeist 2026 submission copy, 4:30 video script & judge guide
 ├── PRIVACY.md                            # Zero-egress privacy policy
@@ -74,6 +75,8 @@ Different teams, different tickets, different bays — yet they share an exhaust
 ## Quick Start
 
 ### 1. Install Dependencies & Run Deterministic Tests
+
+Forge CLI 16 requires Node.js `^22.23.4`, `^24.22.1`, or `>=26.12.1`.
 
 ```bash
 npm install
