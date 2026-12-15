@@ -147,16 +147,21 @@ export async function savePermitAndRecalculate(projectKey, permitInput) {
   return state;
 }
 
-export async function deletePermitAndRecalculate(projectKey, issueKey) {
-  const actor = await getCurrentUserDisplayName();
-  await removePermitRecord(projectKey, issueKey);
-  await removeOverrideRecord(projectKey, issueKey);
-  await syncSimopsIssueProperty(
+/** Unblocks an issue SIMOPS Guard no longer tracks; nothing would refresh its property again. */
+function releaseJiraGate(issueKey) {
+  return syncSimopsIssueProperty(
     issueKey,
     { status: 'CLEAR', isBlocked: false, blockReason: null, prohibitedCount: 0, mitigateCount: 0 },
     null,
     true
   );
+}
+
+export async function deletePermitAndRecalculate(projectKey, issueKey) {
+  const actor = await getCurrentUserDisplayName();
+  await removePermitRecord(projectKey, issueKey);
+  await removeOverrideRecord(projectKey, issueKey);
+  await releaseJiraGate(issueKey);
 
   const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
   await appendAuditLog(projectKey, {
@@ -379,6 +384,7 @@ export async function seedDemoScenarioAndRecalculate(projectKey) {
 /**
  * Resets existing seeded demo permits back to their initial colliding windows
  * without creating duplicate Jira tickets, and clears demo overrides.
+ * Permits scheduled by users are left untouched.
  */
 export async function resetDemoScenarioAndRecalculate(projectKey) {
   const actor = await getCurrentUserDisplayName();
@@ -397,8 +403,15 @@ export async function resetDemoScenarioAndRecalculate(projectKey) {
 
   const templates = buildDemoPermitTemplates(new Date());
   const recentSeeded = seededEntries.slice(-templates.length);
-  const nextPermitsMap = {};
+  const supersededSeeds = seededEntries.slice(0, -templates.length);
+  const nextPermitsMap = { ...permitsMap };
   const movedBackKeys = [];
+
+  for (const { issueKey } of supersededSeeds) {
+    delete nextPermitsMap[issueKey];
+    await removeOverrideRecord(projectKey, issueKey);
+    await releaseJiraGate(issueKey);
+  }
 
   for (let i = 0; i < recentSeeded.length; i += 1) {
     const existing = recentSeeded[i];
