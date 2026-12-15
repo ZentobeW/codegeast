@@ -1,3 +1,5 @@
+import { copyText } from './clipboard.js';
+
 /**
  * Generates an auditor-ready Shift Safety Brief in Markdown format directly
  * from the live SIMOPS evaluation state (zero external egress).
@@ -73,15 +75,7 @@ export async function exportShiftBrief(data) {
   const markdown = buildShiftBriefMarkdown(data);
   const fileName = `simops-shift-brief-${data.projectKey.toLowerCase()}-${new Date().toISOString().slice(0, 10)}.md`;
 
-  let copied = false;
-  try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(markdown);
-      copied = true;
-    }
-  } catch {
-    copied = false;
-  }
+  const copied = await copyText(markdown);
 
   let downloaded = false;
   try {

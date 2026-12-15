@@ -6,7 +6,9 @@ import SimopsMatrix from './SimopsMatrix.jsx';
 import SiteTopologyEditor from './SiteTopologyEditor.jsx';
 import OverrideDialog from './OverrideDialog.jsx';
 import WhatIfDialog from './WhatIfDialog.jsx';
+import { copyText } from '../utils/clipboard.js';
 import { exportShiftBrief } from '../utils/exportBrief.js';
+import skillMarkdown from '../../../../agent/skills/simops-safety-analyst/SKILL.md?raw';
 
 function formatWindow(startIso, endIso) {
   if (!startIso || !endIso) return 'Unscheduled';
@@ -77,6 +79,16 @@ export default function ProjectCommandCenter({
       setError(err.message || 'Unable to test the workflow gate.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleCopySkill() {
+    setError(null);
+    setNotice(null);
+    if (await copyText(skillMarkdown)) {
+      setNotice('Copied skill.md. Save it in the skills folder of your AI client.');
+    } else {
+      setError('Your browser blocked copying. Get SKILL.md from the GitHub repository instead.');
     }
   }
 
@@ -302,6 +314,12 @@ export default function ProjectCommandCenter({
             <strong>SIMOPS Schedule Coordinator</strong>, and ask it to check overlaps or find an
             open 2-hour window in Bay 2. Switch facility profiles anytime under{' '}
             <strong>06 / Site Topology</strong>.
+            <div className="sg-quickstart-action">
+              <button type="button" className="sg-btn sg-btn-sm" onClick={handleCopySkill}>
+                Copy skill.md
+              </button>
+              <span>Teaches Cursor, Claude, and other MCP clients how to use the SIMOPS tools.</span>
+            </div>
           </li>
         </ol>
       </details>
