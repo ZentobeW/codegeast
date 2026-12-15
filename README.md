@@ -27,9 +27,9 @@ Different teams, different tickets, different bays — yet they share an exhaust
 2. **Hard Approval Blocking (`jira:workflowValidator`) & Emergency Auto Stop-Work Hold**
    - Synchronizes deterministic `simops_guard` Jira Entity Properties onto every scheduled permit.
    - Blocks Jira workflow transitions (e.g., *Backlog / Pending Approval* → *In Progress / Approved*) whenever `status == 'PROHIBITED'`, displaying a dynamic error citing the exact colliding ticket key, adjacent bay, barrier, and overlap duration.
-   - **Auto Stop-Work Hold:** If an already `In Progress` permit becomes `PROHIBITED` due to a newly scheduled adjacent hazard, SIMOPS Guard automatically transitions it back to Hold/Backlog and logs an ADF Evidence Card comment.
+   - **Auto Stop-Work Hold:** If an `In Progress` permit is or becomes `PROHIBITED`, whether through a new adjacent hazard, a rule or topology change, or a move made in Jira itself, SIMOPS Guard automatically transitions it back to Hold/Backlog and logs an ADF Evidence Card comment.
 3. **Permit-to-Work Safety Gate Panel (`jira:issuePanel`) & What-If Pre-Check**
-   - Embedded directly on every Jira ticket: edit Bay, Hazard Class, and Start/End window; view active cross-bay collisions; click **Apply Safe Slot** to jump to the earliest 100% `CLEAR` window via an $O(n \log n)$ scheduler; or record an **Audited Safety Officer Override**.
+   - Embedded directly on every Jira ticket: edit Bay, Hazard Class, and Start/End window; view active cross-bay collisions; click **Apply Safe Slot** to jump to the earliest 100% `CLEAR` window via an $O(n \log n)$ scheduler; or record an **Audited Safety Officer Override**. Overrides, matrix edits, and site topology are reserved for Jira project administrators.
    - **Auto-Invalidating Override Fingerprints:** Safety Officer overrides bind strictly to the active conflict-pair fingerprint — if a *new* adjacent hazard is scheduled later, the override automatically invalidates and restores the Jira workflow block.
    - **What-If Pre-Check:** Simulate a proposed `(Bay, Hazard, Time Window)` without creating or mutating any Jira ticket.
 4. **Live Editable 6×6 SIMOPS Hazard Matrix & Immutable Audit Ledger**
@@ -58,6 +58,7 @@ Different teams, different tickets, different bays — yet they share an exhaust
 │   ├── services/
 │   │   ├── storageService.js             # @forge/kvs persistence (config, permits, overrides, audit ledger)
 │   │   ├── jiraService.js                # Jira REST API v3 (Entity Property sync, ADF comments, Auto-Hold transitions, Demo Issue creation)
+│   │   ├── gateService.js                # Live test that the workflow validator is attached
 │   │   └── evaluationService.js          # Full-site recalculation, Auto Stop-Work Hold, topology edits, and What-If orchestration
 │   └── handlers/
 │       ├── resolver.js                   # @forge/resolver endpoints for Custom UI
@@ -109,7 +110,8 @@ npx forge install -e production
 1. Open your Jira Project → **Project Settings** → **Workflows** → edit the workflow used by your Permit-to-Work issues.
 2. Select the **In Progress** (or *Approve*) transition → **Validators** → **Add validator**.
 3. Choose **SIMOPS Guard Approval Gate** and publish the workflow.
-4. Open **SIMOPS Guard** in the project left sidebar and click **Seed Demo Permits**.
+4. Open **SIMOPS Guard** in the project left sidebar and click **Seed 6 Industrial Permits**.
+5. Open the setup guide there and click **Test Workflow Gate**. The header badge shows **JIRA GATE ACTIVE** once Jira really rejects a blocked permit.
 
 ### 5. Connect External Clients via Atlassian MCP (`rovo:mcp`)
 
@@ -118,4 +120,5 @@ npx forge install -e production
    ```text
    https://mcp.atlassian.com/forge/83311678-3576-44a8-84a7-5e0031057dbb
    ```
-3. Authorize your Jira site and invoke `get-site-simops-summary`, `check-simops-collision`, or `find-safe-window`.
+3. Click **Copy skill.md** in the SIMOPS Guard setup guide and save it as a skill in your client, so it knows how to use the tools.
+4. Authorize your Jira site and invoke `get-site-simops-summary`, `check-simops-collision`, or `find-safe-window`.

@@ -75,7 +75,7 @@ Industrial safety standards already define **SIMOPS compatibility matrices** and
   - All site topology graphs, 6×6 symmetric SIMOPS matrices, permits, override fingerprints, and immutable audit ledger entries persist in `@forge/kvs`.
 - **Pure Deterministic Engine (`src/engine/simopsEngine.js`):**
   - Zero-dependency JavaScript core implementing half-open interval overlap math (`[start, end)` so back-to-back shifts never false-alarm), spatial adjacency graph traversal (`SAME_ZONE`, `ADJACENT_ZONE`, `ISOLATED`), conflict-fingerprint hashing for auto-invalidating overrides, and an $O(n \log n)$ earliest safe-slot search.
-  - Verified by 27 automated tests via `node --test`, covering the engine, permission checks, and agent tools.
+  - Verified by 36 automated tests via `node --test`, covering the engine, permission checks, Stop-Work holds, the workflow gate test, and agent tools.
 - **Native Jira Integration (`src/services/jiraService.js`, `src/handlers/triggerHandler.js`):**
   - Syncs `simops_guard` Jira Entity Properties via REST API v3, posts structured Atlassian Document Format (ADF) Evidence Card comments using `asUser()` attribution, executes Emergency Auto Stop-Work Hold transitions, and reacts automatically to `avi:jira:updated:issue` and `avi:jira:deleted:issue` triggers.
 - **Swiss Industrial Control Plate Custom UI (`static/ui/`, React 19 + Vite):**
@@ -158,8 +158,8 @@ Industrial safety standards already define **SIMOPS compatibility matrices** and
 ## 4. Judge Quick-Test Guide (For Devpost "Try It Out" Section)
 
 1. **Install via Forge Distribution Link** onto any Jira Cloud site (or use a Company-managed Jira project such as `OPS`).
-2. *(Optional — to test hard workflow blocking)* Go to **Project Settings → Workflows → Edit Workflow** → select the transition to **In Progress** (or **Approved**) → **Validators → Add validator → SIMOPS Guard Approval Gate** → **Publish**.
-3. Open **SIMOPS Guard** in the project left sidebar and click **`Seed Demo Permits`** (creates 6 realistic Permit-to-Work issues anchored to tomorrow's shift).
+2. *(Optional — to test hard workflow blocking)* Go to **Project Settings → Workflows → Edit Workflow** → select the transition to **In Progress** (or **Approved**) → **Validators → Add validator → SIMOPS Guard Approval Gate** → **Publish**. After seeding in step 3, click **Test Workflow Gate** in the app's setup guide: the header badge turns to **JIRA GATE ACTIVE**.
+3. Open **SIMOPS Guard** in the project left sidebar and click **`Seed 6 Industrial Permits`** (creates 6 realistic Permit-to-Work issues anchored to tomorrow's shift).
 4. **Test 5 Core Capabilities in 3 Minutes:**
    - **Hard Workflow Block:** Try moving the Bay 2 Hot Work ticket to **In Progress** on the Kanban board → blocked with exact colliding Bay 1 ticket and overlap minutes.
    - **One-Click Safe Slot:** Open the ticket's **SIMOPS Permit Gate** panel → click **`Apply Safe Slot`** → ticket moves to a green `CLEAR` slot, posts an ADF Evidence Card comment, and now transitions cleanly to **In Progress**.
@@ -171,7 +171,7 @@ Industrial safety standards already define **SIMOPS compatibility matrices** and
 
 ## 5. Pre-Submission Checklist
 
-- [x] `npm test` — 27/27 passing
+- [x] `npm test` — 36/36 passing
 - [x] `npm run build:ui` — clean Vite build (`static/ui/build`)
 - [x] `npx forge deploy -e production` — deployed cleanly on `nodejs22.x`
 - [x] Verified **Runs on Atlassian** (`0 URLs` external egress) in Atlassian Admin
@@ -181,6 +181,7 @@ Industrial safety standards already define **SIMOPS compatibility matrices** and
 - [x] Verified live `rovo:mcp` endpoint (`https://mcp.atlassian.com/forge/83311678-3576-44a8-84a7-5e0031057dbb`) returning live production `OPS` JSON (`totalPermits: 6`, `blockedPermits: 4`)
 - [ ] Run latest `npx forge deploy -e production` (confirming Auto Stop-Work Hold, Site Topology presets, and the permission checks are live on `one-atlas-prpb`)
 - [ ] After that deploy, re-verify the issue panel, Rovo Agent, and `rovo:mcp` endpoint: all three now call Jira `mypermissions` as the user
+- [ ] Also after that deploy, run **Test Workflow Gate** with and without the validator, and drag a blocked permit to **In Progress** without it to confirm the Jira trigger moves it back
 - [ ] Uncomment `app.rovo` in `manifest.yml` and redeploy once `forge lint` accepts it (required from January 5, 2027)
 - [ ] Record & upload 4:30 YouTube demo video
 - [ ] Capture 5 crisp screenshots (Floorplan Light/Dark, Kanban Workflow Block banner, Issue Panel Safe Slot, Rovo Chat response, MCP Inspector JSON)
