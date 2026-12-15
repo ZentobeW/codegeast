@@ -6,7 +6,9 @@ import SimopsMatrix from './SimopsMatrix.jsx';
 import SiteTopologyEditor from './SiteTopologyEditor.jsx';
 import OverrideDialog from './OverrideDialog.jsx';
 import WhatIfDialog from './WhatIfDialog.jsx';
+import { copyText } from '../utils/clipboard.js';
 import { exportShiftBrief } from '../utils/exportBrief.js';
+import skillMarkdown from '../../../../agent/skills/simops-safety-analyst/SKILL.md?raw';
 
 function formatWindow(startIso, endIso) {
   if (!startIso || !endIso) return 'Unscheduled';
@@ -15,6 +17,12 @@ function formatWindow(startIso, endIso) {
   const endTime = endIso.slice(11, 16);
   return `${datePart} ${startTime}-${endTime} UTC`;
 }
+
+const GATE_STATUS = {
+  ACTIVE: { tone: 'clear', label: 'JIRA GATE ACTIVE' },
+  NOT_ATTACHED: { tone: 'danger', label: 'JIRA GATE NOT ATTACHED' },
+  UNTESTED: { tone: 'warn', label: 'JIRA GATE NOT TESTED' },
+};
 
 export default function ProjectCommandCenter({
   projectKey,
@@ -27,6 +35,8 @@ export default function ProjectCommandCenter({
   const [selectedZoneId, setSelectedZoneId] = useState(null);
   const [overrideTarget, setOverrideTarget] = useState(null);
   const [whatIfOpen, setWhatIfOpen] = useState(false);
+  const [isSafetyOfficer, setIsSafetyOfficer] = useState(false);
+  const [gateTest, setGateTest] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -38,6 +48,8 @@ export default function ProjectCommandCenter({
     try {
       const res = await callBackend('getSiteDashboard', { projectKey });
       setData(res);
+      setIsSafetyOfficer(res.isSafetyOfficer);
+      setGateTest(res.gateTest);
     } catch (err) {
       setError(err.message || 'Unable to load SIMOPS Guard facility state.');
     } finally {
@@ -48,6 +60,37 @@ export default function ProjectCommandCenter({
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
+
+  async function handleTestGate() {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await callBackend('testWorkflowGate', { projectKey });
+      await loadDashboard();
+      if (res.gateTest.status === 'ACTIVE') {
+        setNotice(`Workflow gate is active. ${res.detail}`);
+      } else {
+        setError(
+          `Workflow gate is not attached. ${res.detail} Follow step 2 of the setup guide, then test again.`
+        );
+      }
+    } catch (err) {
+      setError(err.message || 'Unable to test the workflow gate.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCopySkill() {
+    setError(null);
+    setNotice(null);
+    if (await copyText(skillMarkdown)) {
+      setNotice('Copied skill.md. Save it in the skills folder of your AI client.');
+    } else {
+      setError('Your browser blocked copying. Get SKILL.md from the GitHub repository instead.');
+    }
+  }
 
   async function runAction(label, fn) {
     setBusy(true);
@@ -93,6 +136,7 @@ export default function ProjectCommandCenter({
     );
   }
 
+  const gate = GATE_STATUS[gateTest?.status] || GATE_STATUS.UNTESTED;
   const hazardLabel = (id) => data.config.hazards.find((h) => h.id === id)?.label || id;
   const permitByKey = Object.fromEntries(data.permits.map((p) => [p.issueKey, p]));
 
@@ -148,6 +192,7 @@ export default function ProjectCommandCenter({
             <span className="sg-posture-pill">
               {data.summary.clearPermits}/{data.summary.totalPermits} CLEAR
             </span>
+            <span className={`sg-posture-pill ${gate.tone}`}>{gate.label}</span>
           </div>
 
           <div className="sg-toolbar">
@@ -232,7 +277,7 @@ export default function ProjectCommandCenter({
         </div>
       )}
 
-      <details className="sg-quickstart">
+      <details className="sg-quickstart" open={gateTest?.status === 'NOT_ATTACHED'}>
         <summary>
           Setup & Judge Quick-Start: Wire Jira Workflow Validator, Rovo Agent & MCP (3 Steps)
         </summary>
@@ -248,12 +293,33 @@ export default function ProjectCommandCenter({
             <strong>In Progress</strong>, click <strong>Add Rule</strong>, select{' '}
             <strong>SIMOPS Guard Approval Gate</strong>, and click <strong>Update workflow</strong>.
             Dragging a blocked permit on your Kanban board will now be rejected natively by Jira.
+            <div className="sg-quickstart-action">
+              <button
+                type="button"
+                className="sg-btn sg-btn-sm"
+                disabled={busy}
+                onClick={handleTestGate}
+              >
+                Test Workflow Gate
+              </button>
+              <span>
+                {gateTest
+                  ? `Last tested on "${gateTest.transition}" with ${gateTest.issueKey}, ${gateTest.testedAt.slice(0, 16).replace('T', ' ')} UTC.`
+                  : 'Asks Jira to start a blocked demo permit, and moves it back if Jira allows it.'}
+              </span>
+            </div>
           </li>
           <li>
             <strong>Try Rovo & MCP:</strong> Open <strong>Ask Rovo</strong>, select{' '}
             <strong>SIMOPS Schedule Coordinator</strong>, and ask it to check overlaps or find an
             open 2-hour window in Bay 2. Switch facility profiles anytime under{' '}
             <strong>06 / Site Topology</strong>.
+            <div className="sg-quickstart-action">
+              <button type="button" className="sg-btn sg-btn-sm" onClick={handleCopySkill}>
+                Copy skill.md
+              </button>
+              <span>Teaches Cursor, Claude, and other MCP clients how to use the SIMOPS tools.</span>
+            </div>
           </li>
         </ol>
       </details>
@@ -603,7 +669,12 @@ export default function ProjectCommandCenter({
                                   <button
                                     type="button"
                                     className="sg-btn sg-btn-sm"
-                                    disabled={busy}
+                                    disabled={busy || !isSafetyOfficer}
+                                    title={
+                                      isSafetyOfficer
+                                        ? undefined
+                                        : 'Requires the Safety Officer role (Jira project administrator)'
+                                    }
                                     onClick={() => setOverrideTarget(permit)}
                                   >
                                     Override
@@ -651,11 +722,21 @@ export default function ProjectCommandCenter({
         </section>
       )}
 
+      {!isSafetyOfficer && (activeTab === 'matrix' || activeTab === 'topology') && (
+        <div className="sg-alert warn" role="note">
+          <span>
+            View only. Changing safety rules or site topology requires the Safety Officer role
+            (Jira project administrator).
+          </span>
+        </div>
+      )}
+
       {activeTab === 'matrix' && (
         <SimopsMatrix
           hazards={data.config.hazards}
           matrix={data.config.matrix}
           busy={busy}
+          readOnly={!isSafetyOfficer}
           onToggleRule={(ruleChange) =>
             runAction(
               `Updated ${ruleChange.hazardA} x ${ruleChange.hazardB} to ${ruleChange.rule} (${ruleChange.scope}).`,
@@ -721,7 +802,7 @@ export default function ProjectCommandCenter({
       {activeTab === 'topology' && (
         <SiteTopologyEditor
           config={data.config}
-          busy={busy}
+          busy={busy || !isSafetyOfficer}
           onApplyPreset={(presetId) =>
             runAction(`Switched site topology preset and recalculated all workflow gates.`, () =>
               callBackend('applySitePreset', { projectKey, presetId })

@@ -3,6 +3,8 @@ import apiPkg, { route } from '@forge/api';
 const api = apiPkg?.default || apiPkg;
 const SIMOPS_PROPERTY_KEY = 'simops_guard';
 
+export class ProjectPermissionError extends Error {}
+
 function getJiraClient(useApp = false) {
   return useApp ? api.asApp() : api.asUser();
 }
@@ -17,6 +19,30 @@ export async function getCurrentUserDisplayName() {
     return me.displayName || me.emailAddress || 'Jira Operator';
   } catch {
     return 'Jira Operator';
+  }
+}
+
+/**
+ * Whether the current user holds `permission` on the project.
+ * Consent errors from asUser() are left to propagate: Forge uses them to prompt the user.
+ */
+export async function hasProjectPermission(projectKey, permission) {
+  const res = await api.asUser().requestJira(
+    route`/rest/api/3/mypermissions?projectKey=${projectKey}&permissions=${permission}`,
+    { headers: { Accept: 'application/json' } }
+  );
+  return Boolean(res.ok && (await res.json()).permissions?.[permission]?.havePermission);
+}
+
+/**
+ * Throws unless the current user holds `permission` on the project. Forge storage is not
+ * permission-checked by Jira, so every user-facing read or write of it must pass through here.
+ */
+export async function requireProjectPermission(projectKey, permission) {
+  if (!(await hasProjectPermission(projectKey, permission))) {
+    throw new ProjectPermissionError(
+      `You need the ${permission} permission in Jira project ${projectKey}, or the project does not exist.`
+    );
   }
 }
 
@@ -182,6 +208,29 @@ export async function transitionIssueToHold(issueKey, useApp = false) {
     console.error(`Failed transitioning ${issueKey} to hold:`, err);
     return { transitioned: false, reason: err.message };
   }
+}
+
+/**
+ * Asks Jira, as the current user, to move an issue into its first "In Progress" category status.
+ * Returns whether Jira accepted it and, if not, Jira's own reason.
+ */
+export async function attemptStartTransition(issueKey) {
+  const client = getJiraClient(false);
+  const listRes = await client.requestJira(route`/rest/api/3/issue/${issueKey}/transitions`, {
+    headers: { Accept: 'application/json' },
+  });
+  const transitions = listRes.ok ? (await listRes.json()).transitions || [] : [];
+  const start = transitions.find((t) => t.to?.statusCategory?.key === 'indeterminate');
+  if (!start) {
+    return { accepted: false, transition: null, reason: 'no transition to an In Progress status is available to you' };
+  }
+
+  const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/transitions`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transition: { id: start.id } }),
+  });
+  return { accepted: res.ok, transition: start.name, reason: res.ok ? '' : await res.text() };
 }
 
 async function resolveDefaultIssueTypeId(projectKey) {

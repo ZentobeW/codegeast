@@ -3,9 +3,11 @@ import {
   createDefaultSiteConfig,
   INDUSTRY_PRESETS,
   matrixPairKey,
+  PERMIT_STATUS,
   RULES,
 } from '../engine/constants.js';
 import {
+  checkPermitScope,
   evaluatePermit,
   evaluateSite,
   findEarliestSafeWindow,
@@ -32,9 +34,15 @@ import {
   createDemoJiraIssues,
 } from './jiraService.js';
 
+/**
+ * Evaluates every permit in the project. With `enforce`, the result is also applied to Jira:
+ * workflow gates are synchronized and active work that is now prohibited is put on hold.
+ * Pass it after any change that can create a collision. `asApp` is for calls without a user,
+ * such as Jira event triggers.
+ */
 export async function getEvaluatedProjectState(
   projectKey,
-  { syncProperties = false, enforceAutoHold = false, actor = 'SIMOPS Guard' } = {}
+  { enforce = false, asApp = false, actor = 'SIMOPS Guard' } = {}
 ) {
   const [config, permitsMap, overridesMap, auditLog] = await Promise.all([
     getSiteConfig(projectKey),
@@ -46,7 +54,7 @@ export async function getEvaluatedProjectState(
   const permitsList = Object.values(permitsMap).filter((p) => p && !p.cancelled);
   const siteEvaluation = evaluateSite(permitsList, config, overridesMap);
 
-  if (syncProperties && siteEvaluation.permits.length > 0) {
+  if (enforce && siteEvaluation.permits.length > 0) {
     // Sync Jira Entity Properties in bounded batches of 5 so jira:workflowValidator stays exact
     for (let i = 0; i < siteEvaluation.permits.length; i += 5) {
       const batch = siteEvaluation.permits.slice(i, i + 5);
@@ -59,12 +67,14 @@ export async function getEvaluatedProjectState(
   // Emergency Stop-Work Auto-Hold: if a permit is PROHIBITED while already In Progress
   // on the Jira board, pull it back to Backlog/To Do and post an evidence comment.
   const heldIssues = [];
-  if (enforceAutoHold) {
-    const blockedPermits = siteEvaluation.permits.filter((p) => p.evaluation.isBlocked);
+  if (enforce) {
+    const blockedPermits = siteEvaluation.permits.filter(
+      (p) => p.evaluation.status === PERMIT_STATUS.PROHIBITED
+    );
     for (const permit of blockedPermits) {
-      const liveMeta = await getIssueSummaryAndStatus(permit.issueKey, false);
+      const liveMeta = await getIssueSummaryAndStatus(permit.issueKey, asApp);
       if (liveMeta && liveMeta.statusCategoryKey === 'indeterminate') {
-        const move = await transitionIssueToHold(permit.issueKey, false);
+        const move = await transitionIssueToHold(permit.issueKey, asApp);
         if (move.transitioned) {
           permitsMap[permit.issueKey] = {
             ...permitsMap[permit.issueKey],
@@ -84,7 +94,7 @@ export async function getEvaluatedProjectState(
               `Reason: ${permit.evaluation.blockReason}`,
               `Triggered by: ${actor}`,
             ],
-            false
+            asApp
           );
           await appendAuditLog(projectKey, {
             action: 'AUTO_STOP_WORK_HOLD',
@@ -110,7 +120,18 @@ export async function getEvaluatedProjectState(
   };
 }
 
+function assertEvaluable(permit) {
+  if (permit.evaluation.status === PERMIT_STATUS.INVALID) {
+    throw new Error(`Correct ${permit.issueKey} first: ${permit.evaluation.blockReason}`);
+  }
+}
+
 export async function savePermitAndRecalculate(projectKey, permitInput) {
+  const { permit: scope, problem } = checkPermitScope(permitInput, await getSiteConfig(projectKey));
+  if (problem) {
+    throw new Error(problem);
+  }
+
   const actor = await getCurrentUserDisplayName();
   const issueInfo = await getIssueSummaryAndStatus(permitInput.issueKey, false);
 
@@ -119,8 +140,8 @@ export async function savePermitAndRecalculate(projectKey, permitInput) {
     projectKey,
     summary: permitInput.summary || issueInfo?.summary || permitInput.issueKey,
     jiraStatus: issueInfo?.jiraStatus || permitInput.jiraStatus || 'Open',
-    zoneId: permitInput.zoneId,
-    hazardClass: permitInput.hazardClass,
+    zoneId: scope.zoneId,
+    hazardClass: scope.hazardClass,
     startTime: permitInput.startTime,
     endTime: permitInput.endTime,
     contractor: permitInput.contractor || '',
@@ -129,8 +150,7 @@ export async function savePermitAndRecalculate(projectKey, permitInput) {
 
   await upsertPermitRecord(projectKey, permit);
   const state = await getEvaluatedProjectState(projectKey, {
-    syncProperties: true,
-    enforceAutoHold: true,
+    enforce: true,
     actor,
   });
 
@@ -147,18 +167,23 @@ export async function savePermitAndRecalculate(projectKey, permitInput) {
   return state;
 }
 
-export async function deletePermitAndRecalculate(projectKey, issueKey) {
-  const actor = await getCurrentUserDisplayName();
-  await removePermitRecord(projectKey, issueKey);
-  await removeOverrideRecord(projectKey, issueKey);
-  await syncSimopsIssueProperty(
+/** Unblocks an issue SIMOPS Guard no longer tracks; nothing would refresh its property again. */
+function releaseJiraGate(issueKey) {
+  return syncSimopsIssueProperty(
     issueKey,
     { status: 'CLEAR', isBlocked: false, blockReason: null, prohibitedCount: 0, mitigateCount: 0 },
     null,
     true
   );
+}
 
-  const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+export async function deletePermitAndRecalculate(projectKey, issueKey) {
+  const actor = await getCurrentUserDisplayName();
+  await removePermitRecord(projectKey, issueKey);
+  await removeOverrideRecord(projectKey, issueKey);
+  await releaseJiraGate(issueKey);
+
+  const state = await getEvaluatedProjectState(projectKey, { enforce: true, actor });
   await appendAuditLog(projectKey, {
     action: 'PERMIT_REMOVED',
     issueKey,
@@ -184,8 +209,7 @@ export async function updateMatrixRuleAndRecalculate(projectKey, { hazardA, haza
 
   await saveSiteConfig(projectKey, config);
   const state = await getEvaluatedProjectState(projectKey, {
-    syncProperties: true,
-    enforceAutoHold: true,
+    enforce: true,
     actor,
   });
 
@@ -202,12 +226,13 @@ export async function updateMatrixRuleAndRecalculate(projectKey, { hazardA, haza
 
 export async function applySafeWindowAndRecalculate(projectKey, issueKey, avoidMitigate = false) {
   const actor = await getCurrentUserDisplayName();
-  const stateBefore = await getEvaluatedProjectState(projectKey, { syncProperties: false });
+  const stateBefore = await getEvaluatedProjectState(projectKey);
   const target = stateBefore.permits.find((p) => p.issueKey === issueKey);
 
   if (!target) {
     throw new Error(`Permit ${issueKey} is not scheduled in SIMOPS Guard yet.`);
   }
+  assertEvaluable(target);
 
   const durationMinutes = Math.max(
     15,
@@ -252,7 +277,7 @@ export async function applySafeWindowAndRecalculate(projectKey, issueKey, avoidM
   });
   await removeOverrideRecord(projectKey, issueKey);
 
-  const stateAfter = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  const stateAfter = await getEvaluatedProjectState(projectKey, { enforce: true, actor });
 
   await postEvidenceComment(
     issueKey,
@@ -287,12 +312,13 @@ export async function recordOverrideAndRecalculate(
   }
 
   const actor = await getCurrentUserDisplayName();
-  const stateBefore = await getEvaluatedProjectState(projectKey, { syncProperties: false });
+  const stateBefore = await getEvaluatedProjectState(projectKey);
   const target = stateBefore.permits.find((p) => p.issueKey === issueKey);
 
   if (!target) {
     throw new Error(`Permit ${issueKey} not found in SIMOPS schedule.`);
   }
+  assertEvaluable(target);
 
   const overrideRecord = {
     issueKey,
@@ -304,7 +330,7 @@ export async function recordOverrideAndRecalculate(
   };
 
   await setOverrideRecord(projectKey, issueKey, overrideRecord);
-  const stateAfter = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  const stateAfter = await getEvaluatedProjectState(projectKey, { enforce: true, actor });
 
   await postEvidenceComment(
     issueKey,
@@ -334,8 +360,7 @@ export async function revokeOverrideAndRecalculate(projectKey, issueKey) {
   const actor = await getCurrentUserDisplayName();
   await removeOverrideRecord(projectKey, issueKey);
   const state = await getEvaluatedProjectState(projectKey, {
-    syncProperties: true,
-    enforceAutoHold: true,
+    enforce: true,
     actor,
   });
 
@@ -362,7 +387,7 @@ export async function seedDemoScenarioAndRecalculate(projectKey) {
   }
   await savePermitsMap(projectKey, permitsMap);
 
-  const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  const state = await getEvaluatedProjectState(projectKey, { enforce: true, actor });
 
   await appendAuditLog(projectKey, {
     action: 'DEMO_SCENARIO_SEEDED',
@@ -379,6 +404,7 @@ export async function seedDemoScenarioAndRecalculate(projectKey) {
 /**
  * Resets existing seeded demo permits back to their initial colliding windows
  * without creating duplicate Jira tickets, and clears demo overrides.
+ * Permits scheduled by users are left untouched.
  */
 export async function resetDemoScenarioAndRecalculate(projectKey) {
   const actor = await getCurrentUserDisplayName();
@@ -397,8 +423,15 @@ export async function resetDemoScenarioAndRecalculate(projectKey) {
 
   const templates = buildDemoPermitTemplates(new Date());
   const recentSeeded = seededEntries.slice(-templates.length);
-  const nextPermitsMap = {};
+  const supersededSeeds = seededEntries.slice(0, -templates.length);
+  const nextPermitsMap = { ...permitsMap };
   const movedBackKeys = [];
+
+  for (const { issueKey } of supersededSeeds) {
+    delete nextPermitsMap[issueKey];
+    await removeOverrideRecord(projectKey, issueKey);
+    await releaseJiraGate(issueKey);
+  }
 
   for (let i = 0; i < recentSeeded.length; i += 1) {
     const existing = recentSeeded[i];
@@ -425,7 +458,7 @@ export async function resetDemoScenarioAndRecalculate(projectKey) {
   }
 
   await savePermitsMap(projectKey, nextPermitsMap);
-  const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  const state = await getEvaluatedProjectState(projectKey, { enforce: true, actor });
 
   await appendAuditLog(projectKey, {
     action: 'DEMO_SCENARIO_RESET',
@@ -451,7 +484,7 @@ export async function applySitePresetAndRecalculate(projectKey, presetId) {
   const nextConfig = createDefaultSiteConfig(projectKey, presetId);
   await saveSiteConfig(projectKey, nextConfig);
 
-  const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  const state = await getEvaluatedProjectState(projectKey, { enforce: true, actor });
   await appendAuditLog(projectKey, {
     action: 'SITE_PRESET_APPLIED',
     issueKey: null,
@@ -488,8 +521,7 @@ export async function updateZoneDetailsAndRecalculate(projectKey, { zoneId, name
 
   await saveSiteConfig(projectKey, config);
   const state = await getEvaluatedProjectState(projectKey, {
-    syncProperties: true,
-    enforceAutoHold: true,
+    enforce: true,
     actor,
   });
   await appendAuditLog(projectKey, {
@@ -539,8 +571,7 @@ export async function toggleAdjacencyEdgeAndRecalculate(projectKey, { from, to, 
 
   await saveSiteConfig(projectKey, config);
   const state = await getEvaluatedProjectState(projectKey, {
-    syncProperties: true,
-    enforceAutoHold: true,
+    enforce: true,
     actor,
   });
   await appendAuditLog(projectKey, {
@@ -558,22 +589,15 @@ export async function toggleAdjacencyEdgeAndRecalculate(projectKey, { from, to, 
  * Deterministic read-only What-If pre-check for a proposed permit before creating a Jira issue.
  */
 export async function runWhatIfPreCheck(projectKey, { zoneId, hazardClass, startTime, endTime }) {
-  if (!zoneId || !hazardClass || !startTime || !endTime) {
-    throw new Error('Zone, hazard class, start time, and end time are required.');
+  const state = await getEvaluatedProjectState(projectKey);
+  const { permit: proposed, problem } = checkPermitScope(
+    { issueKey: 'PROPOSED', zoneId, hazardClass, startTime, endTime },
+    state.config
+  );
+  if (problem) {
+    throw new Error(problem);
   }
   const durationMinutes = Math.round((Date.parse(endTime) - Date.parse(startTime)) / 60000);
-  if (Number.isNaN(durationMinutes) || durationMinutes <= 0) {
-    throw new Error('Planned end time must be after planned start time.');
-  }
-
-  const state = await getEvaluatedProjectState(projectKey, { syncProperties: false });
-  const proposed = {
-    issueKey: 'PROPOSED',
-    zoneId,
-    hazardClass,
-    startTime,
-    endTime,
-  };
   const evaluation = evaluatePermit(proposed, state.permits, state.config);
 
   let safeSlot = null;

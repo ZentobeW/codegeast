@@ -14,6 +14,7 @@ export const PERMIT_STATUS = Object.freeze({
   MITIGATION_REQUIRED: 'MITIGATION_REQUIRED',
   PROHIBITED: 'PROHIBITED',
   OVERRIDDEN: 'OVERRIDDEN',
+  INVALID: 'INVALID',
 });
 
 // Shared 6-bay spatial coordinates for the 800x390 architectural mimic SVG

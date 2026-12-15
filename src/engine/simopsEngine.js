@@ -127,30 +127,52 @@ function getHazardLabel(hazards, hazardId) {
   return hazards.find((h) => h.id === hazardId)?.label || hazardId;
 }
 
+const comparableId = (value) => String(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+function resolveId(kind, value, options) {
+  const wanted = comparableId(value);
+  const match = wanted && options.find((o) => comparableId(o.id) === wanted);
+  if (match) return { id: match.id, problem: null };
+  const valid = options.map((o) => o.id).join(', ');
+  return { id: value, problem: `Unknown ${kind} "${value ?? ''}". Valid IDs: ${valid}.` };
+}
+
+/**
+ * Checks that a permit can be evaluated at all, and maps loose IDs ("Bay 2") to the configured ones.
+ * `problem` is a readable reason, or null when the returned permit is safe to evaluate.
+ */
+export function checkPermitScope(permit, { zones = [], hazards = [] }) {
+  const zone = resolveId('zone', permit?.zoneId, zones);
+  const hazard = resolveId('hazard class', permit?.hazardClass, hazards);
+  const hasWindow = Date.parse(permit?.endTime) > Date.parse(permit?.startTime);
+
+  return {
+    permit: { ...permit, zoneId: zone.id, hazardClass: hazard.id },
+    problem:
+      zone.problem ||
+      hazard.problem ||
+      (hasWindow ? null : 'Planned start and end must be valid times, with the end after the start.'),
+  };
+}
+
 /**
  * Evaluates a single permit (existing or hypothetical) against all other permits in the project.
+ * A permit that cannot be evaluated is blocked as INVALID: no answer must never read as CLEAR.
  */
-export function evaluatePermit(targetPermit, allPermits, siteConfig, activeOverride = null) {
+export function evaluatePermit(inputPermit, allPermits, siteConfig, activeOverride = null) {
   const { zones = [], adjacencies = [], hazards = [], matrix = {} } = siteConfig;
   const collisions = [];
 
-  const isTargetValid =
-    targetPermit &&
-    targetPermit.zoneId &&
-    targetPermit.hazardClass &&
-    targetPermit.startTime &&
-    targetPermit.endTime &&
-    Date.parse(targetPermit.endTime) > Date.parse(targetPermit.startTime);
-
-  if (!isTargetValid) {
+  const { permit: targetPermit, problem } = checkPermitScope(inputPermit, siteConfig);
+  if (problem) {
     return {
-      issueKey: targetPermit?.issueKey || 'PROPOSED',
-      status: PERMIT_STATUS.CLEAR,
-      isBlocked: false,
+      issueKey: targetPermit.issueKey || 'PROPOSED',
+      status: PERMIT_STATUS.INVALID,
+      isBlocked: true,
       collisions: [],
       prohibitedCount: 0,
       mitigateCount: 0,
-      blockReason: null,
+      blockReason: problem,
       conflictFingerprint: '',
       overrideApplied: null,
       overrideStale: false,
@@ -284,7 +306,7 @@ export function evaluateSite(permits, siteConfig, overridesByKey = {}) {
       zs.permitCount += 1;
       zs.prohibitedCount += permit.evaluation.prohibitedCount;
       zs.mitigateCount += permit.evaluation.mitigateCount;
-      if (permit.evaluation.status === PERMIT_STATUS.PROHIBITED) {
+      if (permit.evaluation.isBlocked) {
         zs.status = PERMIT_STATUS.PROHIBITED;
       } else if (
         permit.evaluation.status === PERMIT_STATUS.MITIGATION_REQUIRED &&
@@ -368,8 +390,8 @@ export function evaluateSite(permits, siteConfig, overridesByKey = {}) {
  * Finds up to `maxSuggestions` safe intervals starting on or after `earliestStart`.
  */
 export function findEarliestSafeWindow({
-  zoneId,
-  hazardClass,
+  zoneId: zoneInput,
+  hazardClass: hazardInput,
   durationMinutes,
   earliestStart,
   allPermits,
@@ -379,6 +401,14 @@ export function findEarliestSafeWindow({
   maxSuggestions = 3,
   horizonHours = 72,
 }) {
+  const zone = resolveId('zone', zoneInput, siteConfig.zones || []);
+  const hazard = resolveId('hazard class', hazardInput, siteConfig.hazards || []);
+  if (zone.problem || hazard.problem) {
+    throw new Error(zone.problem || hazard.problem);
+  }
+  const zoneId = zone.id;
+  const hazardClass = hazard.id;
+
   const durationMs = Math.max(15, Number(durationMinutes) || 60) * 60000;
   const startMs = Date.parse(earliestStart);
   if (Number.isNaN(startMs)) {

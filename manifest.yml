@@ -213,6 +213,17 @@ permissions:
     - read:jira-user
 
 app:
+  # Required for rovo:skill / rovo:mcp apps from January 5, 2027, but rejected by every
+  # @forge/manifest release up to 13.11.0-next.6 ("app should NOT have additional property 'rovo'").
+  # Uncomment once `forge lint` accepts it. Limits: tag 8, description 100, keywords 50 chars combined.
+  # rovo:
+  #   tag: simops
+  #   description: Checks SIMOPS hazard overlaps between Jira permits and finds conflict-free work windows.
+  #   keywords:
+  #     - simops
+  #     - permit-to-work
+  #     - safety
+  #     - scheduling
   id: ari:cloud:ecosystem::app/83311678-3576-44a8-84a7-5e0031057dbb
   runtime:
     name: nodejs22.x

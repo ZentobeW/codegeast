@@ -64,6 +64,8 @@ function computeLocalDashboard() {
     config: localState.config,
     ...evaluated,
     auditLog: localState.auditLog,
+    isSafetyOfficer: true,
+    gateTest: null,
   };
 }
 
@@ -167,6 +169,7 @@ export async function callBackend(fnName, payload = {}) {
         safeSlotPreview,
         config: dash.config,
         siteSummary: dash.summary,
+        isSafetyOfficer: dash.isSafetyOfficer,
       };
     }
 
@@ -327,6 +330,9 @@ export async function callBackend(fnName, payload = {}) {
         createdKeys: Object.keys(localState.permits),
       };
     }
+
+    case 'testWorkflowGate':
+      throw new Error('The workflow gate can only be tested inside Jira.');
 
     case 'applySitePreset': {
       localState.config = createDefaultSiteConfig(localState.projectKey, payload.presetId);

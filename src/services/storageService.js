@@ -19,6 +19,10 @@ function keyAudit(projectKey) {
   return `simops:audit:${projectKey}`;
 }
 
+function keyGateTest(projectKey) {
+  return `simops:gate:${projectKey}`;
+}
+
 export async function getSiteConfig(projectKey) {
   const saved = await kvs.get(keyConfig(projectKey));
   if (saved && saved.zones && saved.matrix) {
@@ -88,6 +92,14 @@ export async function removeOverrideRecord(projectKey, issueKey) {
     await kvs.set(keyOverrides(projectKey), overrides);
   }
   return overrides;
+}
+
+export async function getGateTest(projectKey) {
+  return (await kvs.get(keyGateTest(projectKey))) || null;
+}
+
+export async function saveGateTest(projectKey, gateTest) {
+  await kvs.set(keyGateTest(projectKey), gateTest);
 }
 
 export async function getAuditLog(projectKey) {

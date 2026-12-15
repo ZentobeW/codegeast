@@ -658,6 +658,7 @@ textarea:disabled {
 }
 
 .sg-badge.PROHIBITED,
+.sg-badge.INVALID,
 .sg-badge.PROHIBIT {
   background: var(--sg-danger-solid);
   color: var(--sg-danger-solid-fg);
@@ -959,6 +960,14 @@ textarea:disabled {
 
 .sg-quickstart-steps li {
   margin-bottom: 6px;
+}
+
+.sg-quickstart-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
 }
 
 .sg-quickstart-steps strong {
