@@ -3,9 +3,11 @@ import {
   createDefaultSiteConfig,
   INDUSTRY_PRESETS,
   matrixPairKey,
+  PERMIT_STATUS,
   RULES,
 } from '../engine/constants.js';
 import {
+  checkPermitScope,
   evaluatePermit,
   evaluateSite,
   findEarliestSafeWindow,
@@ -60,7 +62,9 @@ export async function getEvaluatedProjectState(
   // on the Jira board, pull it back to Backlog/To Do and post an evidence comment.
   const heldIssues = [];
   if (enforceAutoHold) {
-    const blockedPermits = siteEvaluation.permits.filter((p) => p.evaluation.isBlocked);
+    const blockedPermits = siteEvaluation.permits.filter(
+      (p) => p.evaluation.status === PERMIT_STATUS.PROHIBITED
+    );
     for (const permit of blockedPermits) {
       const liveMeta = await getIssueSummaryAndStatus(permit.issueKey, false);
       if (liveMeta && liveMeta.statusCategoryKey === 'indeterminate') {
@@ -110,7 +114,18 @@ export async function getEvaluatedProjectState(
   };
 }
 
+function assertEvaluable(permit) {
+  if (permit.evaluation.status === PERMIT_STATUS.INVALID) {
+    throw new Error(`Correct ${permit.issueKey} first: ${permit.evaluation.blockReason}`);
+  }
+}
+
 export async function savePermitAndRecalculate(projectKey, permitInput) {
+  const { permit: scope, problem } = checkPermitScope(permitInput, await getSiteConfig(projectKey));
+  if (problem) {
+    throw new Error(problem);
+  }
+
   const actor = await getCurrentUserDisplayName();
   const issueInfo = await getIssueSummaryAndStatus(permitInput.issueKey, false);
 
@@ -119,8 +134,8 @@ export async function savePermitAndRecalculate(projectKey, permitInput) {
     projectKey,
     summary: permitInput.summary || issueInfo?.summary || permitInput.issueKey,
     jiraStatus: issueInfo?.jiraStatus || permitInput.jiraStatus || 'Open',
-    zoneId: permitInput.zoneId,
-    hazardClass: permitInput.hazardClass,
+    zoneId: scope.zoneId,
+    hazardClass: scope.hazardClass,
     startTime: permitInput.startTime,
     endTime: permitInput.endTime,
     contractor: permitInput.contractor || '',
@@ -213,6 +228,7 @@ export async function applySafeWindowAndRecalculate(projectKey, issueKey, avoidM
   if (!target) {
     throw new Error(`Permit ${issueKey} is not scheduled in SIMOPS Guard yet.`);
   }
+  assertEvaluable(target);
 
   const durationMinutes = Math.max(
     15,
@@ -298,6 +314,7 @@ export async function recordOverrideAndRecalculate(
   if (!target) {
     throw new Error(`Permit ${issueKey} not found in SIMOPS schedule.`);
   }
+  assertEvaluable(target);
 
   const overrideRecord = {
     issueKey,
@@ -571,22 +588,15 @@ export async function toggleAdjacencyEdgeAndRecalculate(projectKey, { from, to, 
  * Deterministic read-only What-If pre-check for a proposed permit before creating a Jira issue.
  */
 export async function runWhatIfPreCheck(projectKey, { zoneId, hazardClass, startTime, endTime }) {
-  if (!zoneId || !hazardClass || !startTime || !endTime) {
-    throw new Error('Zone, hazard class, start time, and end time are required.');
+  const state = await getEvaluatedProjectState(projectKey, { syncProperties: false });
+  const { permit: proposed, problem } = checkPermitScope(
+    { issueKey: 'PROPOSED', zoneId, hazardClass, startTime, endTime },
+    state.config
+  );
+  if (problem) {
+    throw new Error(problem);
   }
   const durationMinutes = Math.round((Date.parse(endTime) - Date.parse(startTime)) / 60000);
-  if (Number.isNaN(durationMinutes) || durationMinutes <= 0) {
-    throw new Error('Planned end time must be after planned start time.');
-  }
-
-  const state = await getEvaluatedProjectState(projectKey, { syncProperties: false });
-  const proposed = {
-    issueKey: 'PROPOSED',
-    zoneId,
-    hazardClass,
-    startTime,
-    endTime,
-  };
   const evaluation = evaluatePermit(proposed, state.permits, state.config);
 
   let safeSlot = null;

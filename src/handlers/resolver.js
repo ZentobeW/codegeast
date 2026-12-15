@@ -1,4 +1,5 @@
 import ResolverPkg from '@forge/resolver';
+import { PERMIT_STATUS } from '../engine/constants.js';
 import { findEarliestSafeWindow } from '../engine/simopsEngine.js';
 import { getIssueSummaryAndStatus } from '../services/jiraService.js';
 import {
@@ -46,7 +47,7 @@ resolver.define('getIssuePermitState', async ({ payload, context }) => {
   const permit = siteState.permits.find((p) => p.issueKey === issueKey) || null;
   let safeSlotPreview = null;
 
-  if (permit && permit.evaluation.isBlocked) {
+  if (permit?.evaluation.status === PERMIT_STATUS.PROHIBITED) {
     const durationMinutes = Math.max(
       15,
       Math.round((Date.parse(permit.endTime) - Date.parse(permit.startTime)) / 60000)

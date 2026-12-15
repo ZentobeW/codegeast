@@ -128,7 +128,7 @@ export default function IssuePermitPanel({ projectKey, issueKey, theme, onToggle
 
   const ev = state.permit?.evaluation;
   const alertClass =
-    ev?.status === 'PROHIBITED'
+    ev?.isBlocked
       ? 'danger'
       : ev?.status === 'MITIGATION_REQUIRED'
         ? 'warn'

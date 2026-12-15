@@ -1,4 +1,4 @@
-import { evaluatePermit, findEarliestSafeWindow } from '../engine/simopsEngine.js';
+import { checkPermitScope, evaluatePermit, findEarliestSafeWindow } from '../engine/simopsEngine.js';
 import { getEvaluatedProjectState } from '../services/evaluationService.js';
 
 /**
@@ -41,13 +41,19 @@ export async function rovoCheckCollision(payload) {
   }
 
   // Hypothetical pre-check before creating a ticket
-  const proposed = {
-    issueKey: 'PROPOSED',
-    zoneId: payload.zoneId,
-    hazardClass: payload.hazardClass,
-    startTime: payload.startTime,
-    endTime: payload.endTime,
-  };
+  const { permit: proposed, problem } = checkPermitScope(
+    {
+      issueKey: 'PROPOSED',
+      zoneId: payload.zoneId,
+      hazardClass: payload.hazardClass,
+      startTime: payload.startTime,
+      endTime: payload.endTime,
+    },
+    siteState.config
+  );
+  if (problem) {
+    return { error: problem };
+  }
 
   const evaluation = evaluatePermit(proposed, siteState.permits, siteState.config);
   return {
@@ -74,22 +80,22 @@ export async function rovoFindSafeWindow(payload) {
   const siteState = await getEvaluatedProjectState(projectKey, { syncProperties: false });
   const earliestStart = payload.earliestStart || new Date().toISOString();
 
-  const result = findEarliestSafeWindow({
-    zoneId: payload.zoneId.trim().toUpperCase(),
-    hazardClass: payload.hazardClass.trim().toUpperCase(),
-    durationMinutes: Number(payload.durationMinutes) || 120,
-    earliestStart,
-    allPermits: siteState.permits,
-    siteConfig: siteState.config,
-    excludeIssueKey: payload.excludeIssueKey
-      ? payload.excludeIssueKey.trim().toUpperCase()
-      : null,
-  });
-
-  return {
-    projectKey,
-    ...result,
-  };
+  try {
+    const result = findEarliestSafeWindow({
+      zoneId: payload.zoneId,
+      hazardClass: payload.hazardClass,
+      durationMinutes: Number(payload.durationMinutes) || 120,
+      earliestStart,
+      allPermits: siteState.permits,
+      siteConfig: siteState.config,
+      excludeIssueKey: payload.excludeIssueKey
+        ? payload.excludeIssueKey.trim().toUpperCase()
+        : null,
+    });
+    return { projectKey, ...result };
+  } catch (err) {
+    return { error: err.message };
+  }
 }
 
 /**

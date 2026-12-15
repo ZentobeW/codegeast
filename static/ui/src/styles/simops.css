@@ -658,6 +658,7 @@ textarea:disabled {
 }
 
 .sg-badge.PROHIBITED,
+.sg-badge.INVALID,
 .sg-badge.PROHIBIT {
   background: var(--sg-danger-solid);
   color: var(--sg-danger-solid-fg);
