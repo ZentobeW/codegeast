@@ -52,9 +52,17 @@ const reply = (body, status = 200) => ({
 
 /** Clears all state. `permissions` maps a project key to what the current user may do there. */
 export function resetForge({ permissions = {} } = {}) {
-  const jira = { permissions, statuses: {}, properties: {}, comments: [], nextIssue: 1 };
+  const jira = {
+    permissions,
+    statuses: {},
+    properties: {},
+    comments: [],
+    nextIssue: 1,
+    userAvailable: true,
+  };
 
   async function requestJira(identity, url, { method = 'GET', body } = {}) {
+    if (identity === 'user' && !jira.userAvailable) throw new Error('No user in this context');
     const { pathname, searchParams } = new URL(url, 'https://jira.test');
     const issueKey = pathname.match(/\/issue\/([^/]+)/)?.[1];
 

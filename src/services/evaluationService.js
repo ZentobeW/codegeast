@@ -34,9 +34,15 @@ import {
   createDemoJiraIssues,
 } from './jiraService.js';
 
+/**
+ * Evaluates every permit in the project. With `enforce`, the result is also applied to Jira:
+ * workflow gates are synchronized and active work that is now prohibited is put on hold.
+ * Pass it after any change that can create a collision. `asApp` is for calls without a user,
+ * such as Jira event triggers.
+ */
 export async function getEvaluatedProjectState(
   projectKey,
-  { syncProperties = false, enforceAutoHold = false, actor = 'SIMOPS Guard' } = {}
+  { enforce = false, asApp = false, actor = 'SIMOPS Guard' } = {}
 ) {
   const [config, permitsMap, overridesMap, auditLog] = await Promise.all([
     getSiteConfig(projectKey),
@@ -48,7 +54,7 @@ export async function getEvaluatedProjectState(
   const permitsList = Object.values(permitsMap).filter((p) => p && !p.cancelled);
   const siteEvaluation = evaluateSite(permitsList, config, overridesMap);
 
-  if (syncProperties && siteEvaluation.permits.length > 0) {
+  if (enforce && siteEvaluation.permits.length > 0) {
     // Sync Jira Entity Properties in bounded batches of 5 so jira:workflowValidator stays exact
     for (let i = 0; i < siteEvaluation.permits.length; i += 5) {
       const batch = siteEvaluation.permits.slice(i, i + 5);
@@ -61,14 +67,14 @@ export async function getEvaluatedProjectState(
   // Emergency Stop-Work Auto-Hold: if a permit is PROHIBITED while already In Progress
   // on the Jira board, pull it back to Backlog/To Do and post an evidence comment.
   const heldIssues = [];
-  if (enforceAutoHold) {
+  if (enforce) {
     const blockedPermits = siteEvaluation.permits.filter(
       (p) => p.evaluation.status === PERMIT_STATUS.PROHIBITED
     );
     for (const permit of blockedPermits) {
-      const liveMeta = await getIssueSummaryAndStatus(permit.issueKey, false);
+      const liveMeta = await getIssueSummaryAndStatus(permit.issueKey, asApp);
       if (liveMeta && liveMeta.statusCategoryKey === 'indeterminate') {
-        const move = await transitionIssueToHold(permit.issueKey, false);
+        const move = await transitionIssueToHold(permit.issueKey, asApp);
         if (move.transitioned) {
           permitsMap[permit.issueKey] = {
             ...permitsMap[permit.issueKey],
@@ -88,7 +94,7 @@ export async function getEvaluatedProjectState(
               `Reason: ${permit.evaluation.blockReason}`,
               `Triggered by: ${actor}`,
             ],
-            false
+            asApp
           );
           await appendAuditLog(projectKey, {
             action: 'AUTO_STOP_WORK_HOLD',
@@ -144,8 +150,7 @@ export async function savePermitAndRecalculate(projectKey, permitInput) {
 
   await upsertPermitRecord(projectKey, permit);
   const state = await getEvaluatedProjectState(projectKey, {
-    syncProperties: true,
-    enforceAutoHold: true,
+    enforce: true,
     actor,
   });
 
@@ -178,7 +183,7 @@ export async function deletePermitAndRecalculate(projectKey, issueKey) {
   await removeOverrideRecord(projectKey, issueKey);
   await releaseJiraGate(issueKey);
 
-  const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  const state = await getEvaluatedProjectState(projectKey, { enforce: true, actor });
   await appendAuditLog(projectKey, {
     action: 'PERMIT_REMOVED',
     issueKey,
@@ -204,8 +209,7 @@ export async function updateMatrixRuleAndRecalculate(projectKey, { hazardA, haza
 
   await saveSiteConfig(projectKey, config);
   const state = await getEvaluatedProjectState(projectKey, {
-    syncProperties: true,
-    enforceAutoHold: true,
+    enforce: true,
     actor,
   });
 
@@ -222,7 +226,7 @@ export async function updateMatrixRuleAndRecalculate(projectKey, { hazardA, haza
 
 export async function applySafeWindowAndRecalculate(projectKey, issueKey, avoidMitigate = false) {
   const actor = await getCurrentUserDisplayName();
-  const stateBefore = await getEvaluatedProjectState(projectKey, { syncProperties: false });
+  const stateBefore = await getEvaluatedProjectState(projectKey);
   const target = stateBefore.permits.find((p) => p.issueKey === issueKey);
 
   if (!target) {
@@ -273,7 +277,7 @@ export async function applySafeWindowAndRecalculate(projectKey, issueKey, avoidM
   });
   await removeOverrideRecord(projectKey, issueKey);
 
-  const stateAfter = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  const stateAfter = await getEvaluatedProjectState(projectKey, { enforce: true, actor });
 
   await postEvidenceComment(
     issueKey,
@@ -308,7 +312,7 @@ export async function recordOverrideAndRecalculate(
   }
 
   const actor = await getCurrentUserDisplayName();
-  const stateBefore = await getEvaluatedProjectState(projectKey, { syncProperties: false });
+  const stateBefore = await getEvaluatedProjectState(projectKey);
   const target = stateBefore.permits.find((p) => p.issueKey === issueKey);
 
   if (!target) {
@@ -326,7 +330,7 @@ export async function recordOverrideAndRecalculate(
   };
 
   await setOverrideRecord(projectKey, issueKey, overrideRecord);
-  const stateAfter = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  const stateAfter = await getEvaluatedProjectState(projectKey, { enforce: true, actor });
 
   await postEvidenceComment(
     issueKey,
@@ -356,8 +360,7 @@ export async function revokeOverrideAndRecalculate(projectKey, issueKey) {
   const actor = await getCurrentUserDisplayName();
   await removeOverrideRecord(projectKey, issueKey);
   const state = await getEvaluatedProjectState(projectKey, {
-    syncProperties: true,
-    enforceAutoHold: true,
+    enforce: true,
     actor,
   });
 
@@ -384,7 +387,7 @@ export async function seedDemoScenarioAndRecalculate(projectKey) {
   }
   await savePermitsMap(projectKey, permitsMap);
 
-  const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  const state = await getEvaluatedProjectState(projectKey, { enforce: true, actor });
 
   await appendAuditLog(projectKey, {
     action: 'DEMO_SCENARIO_SEEDED',
@@ -455,7 +458,7 @@ export async function resetDemoScenarioAndRecalculate(projectKey) {
   }
 
   await savePermitsMap(projectKey, nextPermitsMap);
-  const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  const state = await getEvaluatedProjectState(projectKey, { enforce: true, actor });
 
   await appendAuditLog(projectKey, {
     action: 'DEMO_SCENARIO_RESET',
@@ -481,7 +484,7 @@ export async function applySitePresetAndRecalculate(projectKey, presetId) {
   const nextConfig = createDefaultSiteConfig(projectKey, presetId);
   await saveSiteConfig(projectKey, nextConfig);
 
-  const state = await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  const state = await getEvaluatedProjectState(projectKey, { enforce: true, actor });
   await appendAuditLog(projectKey, {
     action: 'SITE_PRESET_APPLIED',
     issueKey: null,
@@ -518,8 +521,7 @@ export async function updateZoneDetailsAndRecalculate(projectKey, { zoneId, name
 
   await saveSiteConfig(projectKey, config);
   const state = await getEvaluatedProjectState(projectKey, {
-    syncProperties: true,
-    enforceAutoHold: true,
+    enforce: true,
     actor,
   });
   await appendAuditLog(projectKey, {
@@ -569,8 +571,7 @@ export async function toggleAdjacencyEdgeAndRecalculate(projectKey, { from, to, 
 
   await saveSiteConfig(projectKey, config);
   const state = await getEvaluatedProjectState(projectKey, {
-    syncProperties: true,
-    enforceAutoHold: true,
+    enforce: true,
     actor,
   });
   await appendAuditLog(projectKey, {
@@ -588,7 +589,7 @@ export async function toggleAdjacencyEdgeAndRecalculate(projectKey, { from, to, 
  * Deterministic read-only What-If pre-check for a proposed permit before creating a Jira issue.
  */
 export async function runWhatIfPreCheck(projectKey, { zoneId, hazardClass, startTime, endTime }) {
-  const state = await getEvaluatedProjectState(projectKey, { syncProperties: false });
+  const state = await getEvaluatedProjectState(projectKey);
   const { permit: proposed, problem } = checkPermitScope(
     { issueKey: 'PROPOSED', zoneId, hazardClass, startTime, endTime },
     state.config

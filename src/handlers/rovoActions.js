@@ -10,7 +10,7 @@ async function loadSiteState(projectKey) {
     if (err instanceof ProjectPermissionError) return { error: err.message };
     throw err;
   }
-  return getEvaluatedProjectState(projectKey, { syncProperties: false });
+  return getEvaluatedProjectState(projectKey);
 }
 
 /**

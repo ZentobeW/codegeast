@@ -7,6 +7,9 @@ import {
 } from '../services/storageService.js';
 import { getEvaluatedProjectState } from '../services/evaluationService.js';
 
+// Triggers run without a user, so every Jira call they cause must be made as the app
+const ENFORCE_AS_APP = { enforce: true, asApp: true, actor: 'Jira Event Trigger' };
+
 /**
  * Keeps the facility SIMOPS posture synchronized automatically when Jira issues
  * are updated, completed/cancelled, or deleted outside the SIMOPS Guard UI.
@@ -26,7 +29,7 @@ export async function triggerHandler(event) {
   if (event.eventType === 'avi:jira:deleted:issue') {
     await removePermitRecord(projectKey, issueKey);
     await removeOverrideRecord(projectKey, issueKey);
-    await getEvaluatedProjectState(projectKey, { syncProperties: true });
+    await getEvaluatedProjectState(projectKey, ENFORCE_AS_APP);
     await appendAuditLog(projectKey, {
       action: 'JIRA_ISSUE_DELETED',
       issueKey,
@@ -52,5 +55,5 @@ export async function triggerHandler(event) {
   };
 
   await savePermitsMap(projectKey, permitsMap);
-  await getEvaluatedProjectState(projectKey, { syncProperties: true });
+  await getEvaluatedProjectState(projectKey, ENFORCE_AS_APP);
 }

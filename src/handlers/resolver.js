@@ -46,12 +46,12 @@ function defineForProject(name, permission, handler) {
 }
 
 defineForProject('getSiteDashboard', READ, async ({ projectKey }) => {
-  return getEvaluatedProjectState(projectKey, { syncProperties: false });
+  return getEvaluatedProjectState(projectKey);
 });
 
 defineForProject('getIssuePermitState', READ, async ({ projectKey, issueKey }) => {
   const [siteState, issueMeta] = await Promise.all([
-    getEvaluatedProjectState(projectKey, { syncProperties: false }),
+    getEvaluatedProjectState(projectKey),
     issueKey ? getIssueSummaryAndStatus(issueKey, false) : Promise.resolve(null),
   ]);
 
@@ -135,7 +135,7 @@ defineForProject('resetDemoScenario', WRITE, async ({ projectKey }) => {
 });
 
 defineForProject('recalculateAll', WRITE, async ({ projectKey }) => {
-  return getEvaluatedProjectState(projectKey, { syncProperties: true, enforceAutoHold: true });
+  return getEvaluatedProjectState(projectKey, { enforce: true });
 });
 
 defineForProject('applySitePreset', WRITE, async ({ projectKey, payload }) => {
