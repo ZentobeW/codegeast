@@ -1,7 +1,7 @@
 import ResolverPkg from '@forge/resolver';
 import { PERMIT_STATUS } from '../engine/constants.js';
 import { findEarliestSafeWindow } from '../engine/simopsEngine.js';
-import { getIssueSummaryAndStatus } from '../services/jiraService.js';
+import { getIssueSummaryAndStatus, requireProjectPermission } from '../services/jiraService.js';
 import {
   getEvaluatedProjectState,
   savePermitAndRecalculate,
@@ -21,24 +21,35 @@ import {
 const Resolver = ResolverPkg?.default || ResolverPkg;
 const resolver = new Resolver();
 
-function resolveProjectKey(payload, context) {
-  return (
-    payload?.projectKey ||
-    context?.extension?.project?.key ||
-    (context?.extension?.issue?.key ? context.extension.issue.key.split('-')[0] : null) ||
-    'OPS'
-  );
+const READ = 'BROWSE_PROJECTS';
+const WRITE = 'EDIT_ISSUES';
+
+/**
+ * Defines a resolver function that runs only for users holding `permission` on the project.
+ * The project comes from the Forge context, never from the payload: any page visitor can
+ * send an arbitrary payload, while Jira vouches for the context.
+ */
+function defineForProject(name, permission, handler) {
+  resolver.define(name, async ({ payload, context }) => {
+    const extension = context?.extension;
+    const projectKey = extension?.project?.key || extension?.issue?.key?.split('-')[0];
+    if (!projectKey) {
+      throw new Error('SIMOPS Guard must be opened from a Jira project (missing project context).');
+    }
+    const issueKey = payload?.issueKey || payload?.permit?.issueKey || extension.issue?.key;
+    if (issueKey && !issueKey.startsWith(`${projectKey}-`)) {
+      throw new Error(`${issueKey} does not belong to project ${projectKey}.`);
+    }
+    await requireProjectPermission(projectKey, permission);
+    return handler({ projectKey, issueKey, payload: payload || {} });
+  });
 }
 
-resolver.define('getSiteDashboard', async ({ payload, context }) => {
-  const projectKey = resolveProjectKey(payload, context);
+defineForProject('getSiteDashboard', READ, async ({ projectKey }) => {
   return getEvaluatedProjectState(projectKey, { syncProperties: false });
 });
 
-resolver.define('getIssuePermitState', async ({ payload, context }) => {
-  const issueKey = payload?.issueKey || context?.extension?.issue?.key;
-  const projectKey = resolveProjectKey(payload, context);
-
+defineForProject('getIssuePermitState', READ, async ({ projectKey, issueKey }) => {
   const [siteState, issueMeta] = await Promise.all([
     getEvaluatedProjectState(projectKey, { syncProperties: false }),
     issueKey ? getIssueSummaryAndStatus(issueKey, false) : Promise.resolve(null),
@@ -87,72 +98,59 @@ resolver.define('getIssuePermitState', async ({ payload, context }) => {
   };
 });
 
-resolver.define('savePermit', async ({ payload, context }) => {
-  const projectKey = resolveProjectKey(payload, context);
-  return savePermitAndRecalculate(projectKey, payload.permit);
+defineForProject('savePermit', WRITE, async ({ projectKey, issueKey, payload }) => {
+  return savePermitAndRecalculate(projectKey, { ...payload.permit, issueKey });
 });
 
-resolver.define('deletePermit', async ({ payload, context }) => {
-  const projectKey = resolveProjectKey(payload, context);
-  return deletePermitAndRecalculate(projectKey, payload.issueKey);
+defineForProject('deletePermit', WRITE, async ({ projectKey, issueKey }) => {
+  return deletePermitAndRecalculate(projectKey, issueKey);
 });
 
-resolver.define('updateMatrixRule', async ({ payload, context }) => {
-  const projectKey = resolveProjectKey(payload, context);
+defineForProject('updateMatrixRule', WRITE, async ({ projectKey, payload }) => {
   return updateMatrixRuleAndRecalculate(projectKey, payload);
 });
 
-resolver.define('applySafeWindow', async ({ payload, context }) => {
-  const projectKey = resolveProjectKey(payload, context);
+defineForProject('applySafeWindow', WRITE, async ({ projectKey, issueKey, payload }) => {
   return applySafeWindowAndRecalculate(
     projectKey,
-    payload.issueKey,
+    issueKey,
     Boolean(payload.avoidMitigate)
   );
 });
 
-resolver.define('recordSafetyOverride', async ({ payload, context }) => {
-  const projectKey = resolveProjectKey(payload, context);
-  return recordOverrideAndRecalculate(projectKey, payload);
+defineForProject('recordSafetyOverride', WRITE, async ({ projectKey, issueKey, payload }) => {
+  return recordOverrideAndRecalculate(projectKey, { ...payload, issueKey });
 });
 
-resolver.define('revokeSafetyOverride', async ({ payload, context }) => {
-  const projectKey = resolveProjectKey(payload, context);
-  return revokeOverrideAndRecalculate(projectKey, payload.issueKey);
+defineForProject('revokeSafetyOverride', WRITE, async ({ projectKey, issueKey }) => {
+  return revokeOverrideAndRecalculate(projectKey, issueKey);
 });
 
-resolver.define('seedDemoScenario', async ({ payload, context }) => {
-  const projectKey = resolveProjectKey(payload, context);
+defineForProject('seedDemoScenario', WRITE, async ({ projectKey }) => {
   return seedDemoScenarioAndRecalculate(projectKey);
 });
 
-resolver.define('resetDemoScenario', async ({ payload, context }) => {
-  const projectKey = resolveProjectKey(payload, context);
+defineForProject('resetDemoScenario', WRITE, async ({ projectKey }) => {
   return resetDemoScenarioAndRecalculate(projectKey);
 });
 
-resolver.define('recalculateAll', async ({ payload, context }) => {
-  const projectKey = resolveProjectKey(payload, context);
+defineForProject('recalculateAll', WRITE, async ({ projectKey }) => {
   return getEvaluatedProjectState(projectKey, { syncProperties: true, enforceAutoHold: true });
 });
 
-resolver.define('applySitePreset', async ({ payload, context }) => {
-  const projectKey = resolveProjectKey(payload, context);
+defineForProject('applySitePreset', WRITE, async ({ projectKey, payload }) => {
   return applySitePresetAndRecalculate(projectKey, payload.presetId);
 });
 
-resolver.define('updateZoneDetails', async ({ payload, context }) => {
-  const projectKey = resolveProjectKey(payload, context);
+defineForProject('updateZoneDetails', WRITE, async ({ projectKey, payload }) => {
   return updateZoneDetailsAndRecalculate(projectKey, payload);
 });
 
-resolver.define('toggleAdjacencyEdge', async ({ payload, context }) => {
-  const projectKey = resolveProjectKey(payload, context);
+defineForProject('toggleAdjacencyEdge', WRITE, async ({ projectKey, payload }) => {
   return toggleAdjacencyEdgeAndRecalculate(projectKey, payload);
 });
 
-resolver.define('runWhatIfCheck', async ({ payload, context }) => {
-  const projectKey = resolveProjectKey(payload, context);
+defineForProject('runWhatIfCheck', READ, async ({ projectKey, payload }) => {
   return runWhatIfPreCheck(projectKey, payload);
 });
 

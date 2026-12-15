@@ -3,6 +3,8 @@ import apiPkg, { route } from '@forge/api';
 const api = apiPkg?.default || apiPkg;
 const SIMOPS_PROPERTY_KEY = 'simops_guard';
 
+export class ProjectPermissionError extends Error {}
+
 function getJiraClient(useApp = false) {
   return useApp ? api.asApp() : api.asUser();
 }
@@ -17,6 +19,24 @@ export async function getCurrentUserDisplayName() {
     return me.displayName || me.emailAddress || 'Jira Operator';
   } catch {
     return 'Jira Operator';
+  }
+}
+
+/**
+ * Throws unless the current user holds `permission` on the project. Forge storage is not
+ * permission-checked by Jira, so every user-facing read or write of it must pass through here.
+ * Consent errors from asUser() are left to propagate: Forge uses them to prompt the user.
+ */
+export async function requireProjectPermission(projectKey, permission) {
+  const res = await api.asUser().requestJira(
+    route`/rest/api/3/mypermissions?projectKey=${projectKey}&permissions=${permission}`,
+    { headers: { Accept: 'application/json' } }
+  );
+  const granted = res.ok && (await res.json()).permissions?.[permission]?.havePermission;
+  if (!granted) {
+    throw new ProjectPermissionError(
+      `You need the ${permission} permission in Jira project ${projectKey}, or the project does not exist.`
+    );
   }
 }
 
