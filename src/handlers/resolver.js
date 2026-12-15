@@ -1,7 +1,11 @@
 import ResolverPkg from '@forge/resolver';
 import { PERMIT_STATUS } from '../engine/constants.js';
 import { findEarliestSafeWindow } from '../engine/simopsEngine.js';
-import { getIssueSummaryAndStatus, requireProjectPermission } from '../services/jiraService.js';
+import {
+  getIssueSummaryAndStatus,
+  hasProjectPermission,
+  requireProjectPermission,
+} from '../services/jiraService.js';
 import {
   getEvaluatedProjectState,
   savePermitAndRecalculate,
@@ -23,6 +27,8 @@ const resolver = new Resolver();
 
 const READ = 'BROWSE_PROJECTS';
 const WRITE = 'EDIT_ISSUES';
+// Waiving a block or changing what counts as one is reserved for project administrators
+const SAFETY_OFFICER = 'ADMINISTER_PROJECTS';
 
 /**
  * Defines a resolver function that runs only for users holding `permission` on the project.
@@ -46,13 +52,18 @@ function defineForProject(name, permission, handler) {
 }
 
 defineForProject('getSiteDashboard', READ, async ({ projectKey }) => {
-  return getEvaluatedProjectState(projectKey);
+  const [state, isSafetyOfficer] = await Promise.all([
+    getEvaluatedProjectState(projectKey),
+    hasProjectPermission(projectKey, SAFETY_OFFICER),
+  ]);
+  return { ...state, isSafetyOfficer };
 });
 
 defineForProject('getIssuePermitState', READ, async ({ projectKey, issueKey }) => {
-  const [siteState, issueMeta] = await Promise.all([
+  const [siteState, issueMeta, isSafetyOfficer] = await Promise.all([
     getEvaluatedProjectState(projectKey),
     issueKey ? getIssueSummaryAndStatus(issueKey, false) : Promise.resolve(null),
+    hasProjectPermission(projectKey, SAFETY_OFFICER),
   ]);
 
   const permit = siteState.permits.find((p) => p.issueKey === issueKey) || null;
@@ -95,6 +106,7 @@ defineForProject('getIssuePermitState', READ, async ({ projectKey, issueKey }) =
     safeSlotPreview,
     config: siteState.config,
     siteSummary: siteState.summary,
+    isSafetyOfficer,
   };
 });
 
@@ -106,7 +118,7 @@ defineForProject('deletePermit', WRITE, async ({ projectKey, issueKey }) => {
   return deletePermitAndRecalculate(projectKey, issueKey);
 });
 
-defineForProject('updateMatrixRule', WRITE, async ({ projectKey, payload }) => {
+defineForProject('updateMatrixRule', SAFETY_OFFICER, async ({ projectKey, payload }) => {
   return updateMatrixRuleAndRecalculate(projectKey, payload);
 });
 
@@ -118,10 +130,11 @@ defineForProject('applySafeWindow', WRITE, async ({ projectKey, issueKey, payloa
   );
 });
 
-defineForProject('recordSafetyOverride', WRITE, async ({ projectKey, issueKey, payload }) => {
+defineForProject('recordSafetyOverride', SAFETY_OFFICER, async ({ projectKey, issueKey, payload }) => {
   return recordOverrideAndRecalculate(projectKey, { ...payload, issueKey });
 });
 
+// Revoking only restores a block, so anyone who may edit the permit can do it
 defineForProject('revokeSafetyOverride', WRITE, async ({ projectKey, issueKey }) => {
   return revokeOverrideAndRecalculate(projectKey, issueKey);
 });
@@ -138,15 +151,15 @@ defineForProject('recalculateAll', WRITE, async ({ projectKey }) => {
   return getEvaluatedProjectState(projectKey, { enforce: true });
 });
 
-defineForProject('applySitePreset', WRITE, async ({ projectKey, payload }) => {
+defineForProject('applySitePreset', SAFETY_OFFICER, async ({ projectKey, payload }) => {
   return applySitePresetAndRecalculate(projectKey, payload.presetId);
 });
 
-defineForProject('updateZoneDetails', WRITE, async ({ projectKey, payload }) => {
+defineForProject('updateZoneDetails', SAFETY_OFFICER, async ({ projectKey, payload }) => {
   return updateZoneDetailsAndRecalculate(projectKey, payload);
 });
 
-defineForProject('toggleAdjacencyEdge', WRITE, async ({ projectKey, payload }) => {
+defineForProject('toggleAdjacencyEdge', SAFETY_OFFICER, async ({ projectKey, payload }) => {
   return toggleAdjacencyEdgeAndRecalculate(projectKey, payload);
 });
 

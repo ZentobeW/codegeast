@@ -23,17 +23,23 @@ export async function getCurrentUserDisplayName() {
 }
 
 /**
- * Throws unless the current user holds `permission` on the project. Forge storage is not
- * permission-checked by Jira, so every user-facing read or write of it must pass through here.
+ * Whether the current user holds `permission` on the project.
  * Consent errors from asUser() are left to propagate: Forge uses them to prompt the user.
  */
-export async function requireProjectPermission(projectKey, permission) {
+export async function hasProjectPermission(projectKey, permission) {
   const res = await api.asUser().requestJira(
     route`/rest/api/3/mypermissions?projectKey=${projectKey}&permissions=${permission}`,
     { headers: { Accept: 'application/json' } }
   );
-  const granted = res.ok && (await res.json()).permissions?.[permission]?.havePermission;
-  if (!granted) {
+  return Boolean(res.ok && (await res.json()).permissions?.[permission]?.havePermission);
+}
+
+/**
+ * Throws unless the current user holds `permission` on the project. Forge storage is not
+ * permission-checked by Jira, so every user-facing read or write of it must pass through here.
+ */
+export async function requireProjectPermission(projectKey, permission) {
+  if (!(await hasProjectPermission(projectKey, permission))) {
     throw new ProjectPermissionError(
       `You need the ${permission} permission in Jira project ${projectKey}, or the project does not exist.`
     );

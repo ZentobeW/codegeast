@@ -64,6 +64,7 @@ function computeLocalDashboard() {
     config: localState.config,
     ...evaluated,
     auditLog: localState.auditLog,
+    isSafetyOfficer: true,
   };
 }
 
@@ -167,6 +168,7 @@ export async function callBackend(fnName, payload = {}) {
         safeSlotPreview,
         config: dash.config,
         siteSummary: dash.summary,
+        isSafetyOfficer: dash.isSafetyOfficer,
       };
     }
 

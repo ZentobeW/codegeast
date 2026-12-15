@@ -216,7 +216,12 @@ export default function IssuePermitPanel({ projectKey, issueKey, theme, onToggle
                 <button
                   type="button"
                   className="sg-btn sg-btn-sm"
-                  disabled={busy}
+                  disabled={busy || !state.isSafetyOfficer}
+                  title={
+                    state.isSafetyOfficer
+                      ? undefined
+                      : 'Requires the Safety Officer role (Jira project administrator)'
+                  }
                   onClick={() => setOverrideOpen(true)}
                 >
                   Safety Officer Override

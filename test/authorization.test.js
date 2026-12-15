@@ -10,6 +10,7 @@ const { getPermitsMap, getSiteConfig, savePermitsMap } = await import('../src/se
 
 const VIEWER = ['BROWSE_PROJECTS'];
 const EDITOR = ['BROWSE_PROJECTS', 'EDIT_ISSUES'];
+const OFFICER = [...EDITOR, 'ADMINISTER_PROJECTS'];
 const READS = ['getSiteDashboard', 'getIssuePermitState', 'runWhatIfCheck'];
 const permit = {
   issueKey: 'OPS-1',
@@ -31,7 +32,7 @@ async function setup(permissions) {
 }
 
 test('a projectKey in the payload cannot reach another project', async () => {
-  await setup({ OPS: EDITOR, OTHER: EDITOR });
+  await setup({ OPS: OFFICER, OTHER: OFFICER });
 
   const dashboard = await call('getSiteDashboard', { projectKey: 'OPS' }, 'OTHER');
   assert.equal(dashboard.projectKey, 'OTHER');
@@ -61,9 +62,27 @@ test('viewers can read but every other resolver function refuses them', async ()
   assert.equal(await opsRule(), 'PROHIBIT');
 });
 
-test('editors can change the schedule and matrix', async () => {
+test('editors can schedule and revoke, but not waive blocks or change safety rules', async () => {
   await setup({ OPS: EDITOR });
   await call('savePermit', { permit });
+  await call('revokeSafetyOverride', { issueKey: 'OPS-1' });
+  assert.equal((await call('getSiteDashboard')).isSafetyOfficer, false);
+
+  const reserved = {
+    recordSafetyOverride: { issueKey: 'OPS-1', justification: 'Fire watch is posted' },
+    updateMatrixRule: relaxRule,
+    applySitePreset: { presetId: 'ENERGY_REFINERY' },
+    updateZoneDetails: { siteName: 'Renamed' },
+    toggleAdjacencyEdge: { from: 'BAY-1', to: 'BAY-2' },
+  };
+  for (const [name, payload] of Object.entries(reserved)) {
+    await assert.rejects(call(name, payload), /ADMINISTER_PROJECTS/, name);
+  }
+});
+
+test('project administrators act as Safety Officer', async () => {
+  await setup({ OPS: OFFICER });
+  assert.equal((await call('getSiteDashboard')).isSafetyOfficer, true);
   await call('updateMatrixRule', relaxRule);
   assert.equal(await opsRule(), 'ALLOW');
 });

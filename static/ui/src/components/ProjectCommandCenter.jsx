@@ -27,6 +27,7 @@ export default function ProjectCommandCenter({
   const [selectedZoneId, setSelectedZoneId] = useState(null);
   const [overrideTarget, setOverrideTarget] = useState(null);
   const [whatIfOpen, setWhatIfOpen] = useState(false);
+  const [isSafetyOfficer, setIsSafetyOfficer] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -38,6 +39,7 @@ export default function ProjectCommandCenter({
     try {
       const res = await callBackend('getSiteDashboard', { projectKey });
       setData(res);
+      setIsSafetyOfficer(res.isSafetyOfficer);
     } catch (err) {
       setError(err.message || 'Unable to load SIMOPS Guard facility state.');
     } finally {
@@ -603,7 +605,12 @@ export default function ProjectCommandCenter({
                                   <button
                                     type="button"
                                     className="sg-btn sg-btn-sm"
-                                    disabled={busy}
+                                    disabled={busy || !isSafetyOfficer}
+                                    title={
+                                      isSafetyOfficer
+                                        ? undefined
+                                        : 'Requires the Safety Officer role (Jira project administrator)'
+                                    }
                                     onClick={() => setOverrideTarget(permit)}
                                   >
                                     Override
@@ -651,11 +658,21 @@ export default function ProjectCommandCenter({
         </section>
       )}
 
+      {!isSafetyOfficer && (activeTab === 'matrix' || activeTab === 'topology') && (
+        <div className="sg-alert warn" role="note">
+          <span>
+            View only. Changing safety rules or site topology requires the Safety Officer role
+            (Jira project administrator).
+          </span>
+        </div>
+      )}
+
       {activeTab === 'matrix' && (
         <SimopsMatrix
           hazards={data.config.hazards}
           matrix={data.config.matrix}
           busy={busy}
+          readOnly={!isSafetyOfficer}
           onToggleRule={(ruleChange) =>
             runAction(
               `Updated ${ruleChange.hazardA} x ${ruleChange.hazardB} to ${ruleChange.rule} (${ruleChange.scope}).`,
@@ -721,7 +738,7 @@ export default function ProjectCommandCenter({
       {activeTab === 'topology' && (
         <SiteTopologyEditor
           config={data.config}
-          busy={busy}
+          busy={busy || !isSafetyOfficer}
           onApplyPreset={(presetId) =>
             runAction(`Switched site topology preset and recalculated all workflow gates.`, () =>
               callBackend('applySitePreset', { projectKey, presetId })

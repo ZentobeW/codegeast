@@ -7,7 +7,7 @@ const RULE_CYCLE = {
   PROHIBIT: 'ALLOW',
 };
 
-export default function SimopsMatrix({ hazards = [], matrix = {}, busy, onToggleRule }) {
+export default function SimopsMatrix({ hazards = [], matrix = {}, busy, readOnly, onToggleRule }) {
   const [selectedPair, setSelectedPair] = useState({
     hazardA: 'HOT_WORK',
     hazardB: 'FLAMMABLE_VENT',
@@ -56,7 +56,7 @@ export default function SimopsMatrix({ hazards = [], matrix = {}, busy, onToggle
             <button
               type="button"
               className="sg-btn sg-btn-primary sg-btn-sm"
-              disabled={busy}
+              disabled={busy || readOnly}
               onClick={() =>
                 onToggleRule({
                   hazardA: selectedPair.hazardA,
@@ -71,7 +71,7 @@ export default function SimopsMatrix({ hazards = [], matrix = {}, busy, onToggle
             <button
               type="button"
               className="sg-btn sg-btn-sm"
-              disabled={busy}
+              disabled={busy || readOnly}
               onClick={() =>
                 onToggleRule({
                   hazardA: selectedPair.hazardA,
@@ -126,6 +126,7 @@ export default function SimopsMatrix({ hazards = [], matrix = {}, busy, onToggle
                           aria-label={`${rowH.label} and ${colH.label}: ${entry.rule}, ${entry.scope}`}
                           onClick={() => {
                             if (isSelected) {
+                              if (readOnly) return;
                               onToggleRule({
                                 hazardA: rowH.id,
                                 hazardB: colH.id,
