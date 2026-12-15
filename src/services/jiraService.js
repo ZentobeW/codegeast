@@ -210,6 +210,29 @@ export async function transitionIssueToHold(issueKey, useApp = false) {
   }
 }
 
+/**
+ * Asks Jira, as the current user, to move an issue into its first "In Progress" category status.
+ * Returns whether Jira accepted it and, if not, Jira's own reason.
+ */
+export async function attemptStartTransition(issueKey) {
+  const client = getJiraClient(false);
+  const listRes = await client.requestJira(route`/rest/api/3/issue/${issueKey}/transitions`, {
+    headers: { Accept: 'application/json' },
+  });
+  const transitions = listRes.ok ? (await listRes.json()).transitions || [] : [];
+  const start = transitions.find((t) => t.to?.statusCategory?.key === 'indeterminate');
+  if (!start) {
+    return { accepted: false, transition: null, reason: 'no transition to an In Progress status is available to you' };
+  }
+
+  const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/transitions`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transition: { id: start.id } }),
+  });
+  return { accepted: res.ok, transition: start.name, reason: res.ok ? '' : await res.text() };
+}
+
 async function resolveDefaultIssueTypeId(projectKey) {
   const res = await api.asUser().requestJira(route`/rest/api/3/project/${projectKey}`, {
     headers: { Accept: 'application/json' },

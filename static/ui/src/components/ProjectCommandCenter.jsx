@@ -16,6 +16,12 @@ function formatWindow(startIso, endIso) {
   return `${datePart} ${startTime}-${endTime} UTC`;
 }
 
+const GATE_STATUS = {
+  ACTIVE: { tone: 'clear', label: 'JIRA GATE ACTIVE' },
+  NOT_ATTACHED: { tone: 'danger', label: 'JIRA GATE NOT ATTACHED' },
+  UNTESTED: { tone: 'warn', label: 'JIRA GATE NOT TESTED' },
+};
+
 export default function ProjectCommandCenter({
   projectKey,
   onInspectIssue,
@@ -28,6 +34,7 @@ export default function ProjectCommandCenter({
   const [overrideTarget, setOverrideTarget] = useState(null);
   const [whatIfOpen, setWhatIfOpen] = useState(false);
   const [isSafetyOfficer, setIsSafetyOfficer] = useState(false);
+  const [gateTest, setGateTest] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -40,6 +47,7 @@ export default function ProjectCommandCenter({
       const res = await callBackend('getSiteDashboard', { projectKey });
       setData(res);
       setIsSafetyOfficer(res.isSafetyOfficer);
+      setGateTest(res.gateTest);
     } catch (err) {
       setError(err.message || 'Unable to load SIMOPS Guard facility state.');
     } finally {
@@ -50,6 +58,27 @@ export default function ProjectCommandCenter({
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
+
+  async function handleTestGate() {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await callBackend('testWorkflowGate', { projectKey });
+      await loadDashboard();
+      if (res.gateTest.status === 'ACTIVE') {
+        setNotice(`Workflow gate is active. ${res.detail}`);
+      } else {
+        setError(
+          `Workflow gate is not attached. ${res.detail} Follow step 2 of the setup guide, then test again.`
+        );
+      }
+    } catch (err) {
+      setError(err.message || 'Unable to test the workflow gate.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function runAction(label, fn) {
     setBusy(true);
@@ -95,6 +124,7 @@ export default function ProjectCommandCenter({
     );
   }
 
+  const gate = GATE_STATUS[gateTest?.status] || GATE_STATUS.UNTESTED;
   const hazardLabel = (id) => data.config.hazards.find((h) => h.id === id)?.label || id;
   const permitByKey = Object.fromEntries(data.permits.map((p) => [p.issueKey, p]));
 
@@ -150,6 +180,7 @@ export default function ProjectCommandCenter({
             <span className="sg-posture-pill">
               {data.summary.clearPermits}/{data.summary.totalPermits} CLEAR
             </span>
+            <span className={`sg-posture-pill ${gate.tone}`}>{gate.label}</span>
           </div>
 
           <div className="sg-toolbar">
@@ -234,7 +265,7 @@ export default function ProjectCommandCenter({
         </div>
       )}
 
-      <details className="sg-quickstart">
+      <details className="sg-quickstart" open={gateTest?.status === 'NOT_ATTACHED'}>
         <summary>
           Setup & Judge Quick-Start: Wire Jira Workflow Validator, Rovo Agent & MCP (3 Steps)
         </summary>
@@ -250,6 +281,21 @@ export default function ProjectCommandCenter({
             <strong>In Progress</strong>, click <strong>Add Rule</strong>, select{' '}
             <strong>SIMOPS Guard Approval Gate</strong>, and click <strong>Update workflow</strong>.
             Dragging a blocked permit on your Kanban board will now be rejected natively by Jira.
+            <div className="sg-quickstart-action">
+              <button
+                type="button"
+                className="sg-btn sg-btn-sm"
+                disabled={busy}
+                onClick={handleTestGate}
+              >
+                Test Workflow Gate
+              </button>
+              <span>
+                {gateTest
+                  ? `Last tested on "${gateTest.transition}" with ${gateTest.issueKey}, ${gateTest.testedAt.slice(0, 16).replace('T', ' ')} UTC.`
+                  : 'Asks Jira to start a blocked demo permit, and moves it back if Jira allows it.'}
+              </span>
+            </div>
           </li>
           <li>
             <strong>Try Rovo & MCP:</strong> Open <strong>Ask Rovo</strong>, select{' '}

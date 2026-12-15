@@ -59,6 +59,8 @@ export function resetForge({ permissions = {} } = {}) {
     comments: [],
     nextIssue: 1,
     userAvailable: true,
+    validatorAttached: false,
+    refuseTransitions: null,
   };
 
   async function requestJira(identity, url, { method = 'GET', body } = {}) {
@@ -88,12 +90,23 @@ export function resetForge({ permissions = {} } = {}) {
       return reply({});
     }
     if (pathname.endsWith('/transitions')) {
+      const names = ['Backlog', 'In Progress'];
       if (method === 'POST') {
-        jira.statuses[issueKey] = 'Backlog';
+        const target = names[JSON.parse(body).transition.id];
+        if (jira.refuseTransitions) return reply({ errorMessages: [jira.refuseTransitions] }, 400);
+        const gate = jira.properties[issueKey];
+        if (jira.validatorAttached && target === 'In Progress' && gate?.isBlocked) {
+          return reply({ errorMessages: [`SIMOPS GUARD BLOCK: ${gate.blockReason}`] }, 400);
+        }
+        jira.statuses[issueKey] = target;
         return reply({});
       }
       return reply({
-        transitions: [{ id: '1', name: 'Backlog', to: { name: 'Backlog', statusCategory: { key: 'new' } } }],
+        transitions: names.map((name, id) => ({
+          id: String(id),
+          name,
+          to: { name, statusCategory: { key: CATEGORY[name] } },
+        })),
       });
     }
     const name = jira.statuses[issueKey];

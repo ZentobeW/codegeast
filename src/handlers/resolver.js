@@ -21,6 +21,8 @@ import {
   toggleAdjacencyEdgeAndRecalculate,
   runWhatIfPreCheck,
 } from '../services/evaluationService.js';
+import { testWorkflowGate } from '../services/gateService.js';
+import { getGateTest } from '../services/storageService.js';
 
 const Resolver = ResolverPkg?.default || ResolverPkg;
 const resolver = new Resolver();
@@ -52,11 +54,12 @@ function defineForProject(name, permission, handler) {
 }
 
 defineForProject('getSiteDashboard', READ, async ({ projectKey }) => {
-  const [state, isSafetyOfficer] = await Promise.all([
+  const [state, isSafetyOfficer, gateTest] = await Promise.all([
     getEvaluatedProjectState(projectKey),
     hasProjectPermission(projectKey, SAFETY_OFFICER),
+    getGateTest(projectKey),
   ]);
-  return { ...state, isSafetyOfficer };
+  return { ...state, isSafetyOfficer, gateTest };
 });
 
 defineForProject('getIssuePermitState', READ, async ({ projectKey, issueKey }) => {
@@ -149,6 +152,10 @@ defineForProject('resetDemoScenario', WRITE, async ({ projectKey }) => {
 
 defineForProject('recalculateAll', WRITE, async ({ projectKey }) => {
   return getEvaluatedProjectState(projectKey, { enforce: true });
+});
+
+defineForProject('testWorkflowGate', WRITE, async ({ projectKey }) => {
+  return testWorkflowGate(projectKey);
 });
 
 defineForProject('applySitePreset', SAFETY_OFFICER, async ({ projectKey, payload }) => {
