@@ -1,7 +1,10 @@
 import React from 'react';
 
+const HOUR_MS = 3600000;
+const MAX_INTERVALS = 6;
+
 /**
- * Horizontal overlap timeline anchored to the schedule window (08:00 - 20:00 UTC)
+ * Horizontal overlap timeline covering every scheduled window (UTC),
  * so operators see colliding time intervals directly under the spatial floorplan.
  */
 export default function PermitTimeline({ permits = [], onInspectIssue }) {
@@ -16,33 +19,16 @@ export default function PermitTimeline({ permits = [], onInspectIssue }) {
 
   const minMs = Math.min(...validTimes.map((t) => t.s));
   const maxMs = Math.max(...validTimes.map((t) => t.e));
-  const startHour = Math.max(0, Math.floor(new Date(minMs).getUTCHours() / 2) * 2 - 1);
-  const endHour = Math.min(24, Math.ceil(new Date(maxMs).getUTCHours() / 2) * 2 + 2);
   const baseDay = new Date(minMs);
-  const axisStart = Date.UTC(
-    baseDay.getUTCFullYear(),
-    baseDay.getUTCMonth(),
-    baseDay.getUTCDate(),
-    startHour,
-    0,
-    0
-  );
-  const axisEnd = Date.UTC(
-    baseDay.getUTCFullYear(),
-    baseDay.getUTCMonth(),
-    baseDay.getUTCDate(),
-    Math.max(startHour + 6, endHour),
-    0,
-    0
-  );
-  const spanMs = Math.max(1, axisEnd - axisStart);
 
-  const ticks = [];
-  const tickCount = 5;
-  for (let i = 0; i <= tickCount; i += 1) {
-    const t = new Date(axisStart + (spanMs * i) / tickCount);
-    ticks.push(t.toISOString().slice(11, 16));
-  }
+  // Whole-hour ticks: the axis starts on the hour and spans a multiple of the tick step
+  const axisStart = Math.floor(minMs / HOUR_MS) * HOUR_MS;
+  const hours = Math.max(6, Math.ceil((maxMs - axisStart) / HOUR_MS));
+  const stepHours = Math.ceil(hours / MAX_INTERVALS);
+  const tickCount = Math.ceil(hours / stepHours);
+  const spanMs = tickCount * stepHours * HOUR_MS;
+
+  const ticks = Array.from({ length: tickCount + 1 }, (_, i) => axisStart + i * stepHours * HOUR_MS);
 
   return (
     <div className="sg-timeline" aria-label="Permit overlap timeline">
@@ -59,7 +45,7 @@ export default function PermitTimeline({ permits = [], onInspectIssue }) {
         </span>
         <div className="sg-timeline-ticks">
           {ticks.map((t) => (
-            <span key={t}>{t}</span>
+            <span key={t}>{new Date(t).toISOString().slice(11, 16)}</span>
           ))}
         </div>
       </div>
