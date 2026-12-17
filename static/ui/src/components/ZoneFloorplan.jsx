@@ -275,6 +275,14 @@ export default function ZoneFloorplan({
           const midX = (c1.x + c2.x) / 2;
           const midY = (c1.y + c2.y) / 2;
           const isProhibit = conflict.rule === 'PROHIBIT';
+          const lines = [isProhibit ? 'BLOCK' : 'MITIGATE', ...conflict.issueKeys];
+
+          // Side-by-side bays leave a narrow gap: stack the label so it stays inside it
+          const sideBySide = Math.abs(c2.x - c1.x) > Math.abs(c2.y - c1.y);
+          const gap = Math.abs(c2.x - c1.x) - (from.width + to.width) / 2;
+          const width = sideBySide ? Math.max(40, gap - 2) : 120;
+          const texts = sideBySide ? lines : [`${lines[0]} ${lines.slice(1).join(' x ')}`];
+          const height = texts.length * 11 + 10;
 
           return (
             <g
@@ -283,27 +291,27 @@ export default function ZoneFloorplan({
               style={{ pointerEvents: 'none' }}
             >
               <rect
-                x="-60"
-                y="-12"
-                width="120"
-                height="24"
+                x={-width / 2}
+                y={-height / 2}
+                width={width}
+                height={height}
                 rx="2"
                 fill={isProhibit ? 'var(--sg-danger-solid)' : 'var(--sg-warn-border)'}
                 stroke="var(--sg-plate)"
                 strokeWidth="1.5"
               />
               <text
-                x="0"
-                y="4"
                 textAnchor="middle"
-                fontSize="9.5"
+                fontSize={sideBySide ? 8.5 : 9.5}
                 fontWeight="800"
                 fontFamily="var(--sg-font-mono)"
                 fill={isProhibit ? 'var(--sg-danger-solid-fg)' : '#ffffff'}
               >
-                {isProhibit
-                  ? `BLOCK ${conflict.issueKeys.join(' x ')}`
-                  : `MITIGATE ${conflict.issueKeys.join(' x ')}`}
+                {texts.map((line, i) => (
+                  <tspan key={line} x="0" y={-height / 2 + 13 + i * 11}>
+                    {line}
+                  </tspan>
+                ))}
               </text>
             </g>
           );
